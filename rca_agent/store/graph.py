@@ -23,6 +23,7 @@ Everything lives in one file judges can open and inspect. No server, no signup.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Optional
 
