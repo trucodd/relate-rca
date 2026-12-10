@@ -96,7 +96,7 @@ async function loadGraph() {
   state.cy = cytoscape({
     container: $("cy"),
     elements: els,
-    layout: { name: "preset", fit: true, padding: 60 },
+    layout: { name: "preset", fit: true, padding: 36 },
     minZoom: 0.25, maxZoom: 2.5, wheelSensitivity: 0.18,
     style: [
       {
@@ -156,7 +156,7 @@ async function loadGraph() {
         style: {
           width: 1.4, "line-color": "#3a4668",
           "target-arrow-color": "#3a4668", "target-arrow-shape": "triangle",
-          "arrow-scale": 0.75, "curve-style": "straight", opacity: 0.75,
+          "arrow-scale": 0.75, "curve-style": "bezier", opacity: 0.65,
         },
       },
       {
@@ -176,7 +176,7 @@ async function loadGraph() {
   const ro = new ResizeObserver(() => {
     if (!state.cy) return;
     state.cy.resize();
-    state.cy.fit(state.cy.elements(), 60);
+    state.cy.fit(state.cy.elements(), 36);
   });
   ro.observe($("cy"));
 }
@@ -251,6 +251,8 @@ function renderVerdict(run) {
     return;
   }
   if (fb) fb.classList.remove("hidden");
+  const pmBtn = $("viewPostmortemBtn");
+  if (pmBtn) pmBtn.classList.toggle("hidden", !(run && run.postmortem_md));
   const v = run.verdict;
   const gt = (state.detail.incident.ground_truth || {}).root_cause_service;
   const base = `Agent: ${v.root_cause_service} via ${v.change_id || "N/A"} (conf ${Math.round((v.confidence || 0) * 100)}%) · run ${run.run_id}`;
@@ -722,6 +724,7 @@ async function init() {
   $("incidentSelect").addEventListener("change", (e) => selectIncident(e.target.value));
   $("runAgent").addEventListener("click", runAgent);
   $("resetMemory").addEventListener("click", async () => {
+    if (!confirm("Clear all learned Case nodes from Relate memory?")) return;
     try {
       const r = await api("/api/agent/reset-memory", { method: "POST" });
       state.world.counts = r.counts;
@@ -895,3 +898,42 @@ function wireUpgrades() {
   loadImportSample("otel").catch(() => {});
 }
 wireUpgrades();
+
+/* ---------------- Playback back/fit, Cypher click, Postmortem ---------------- */
+function stepBack() {
+  const p = state.playback;
+  if (!p.steps.length) { toast("Run the agent first — there is no trace to step.", "err"); return; }
+  pause();
+  playStepAt(Math.max(0, p.idx - 1));
+}
+
+function fitGraph() {
+  if (!state.cy) return;
+  state.cy.resize();
+  state.cy.fit(state.cy.elements(), 36);
+}
+
+$("prevBtn")?.addEventListener("click", stepBack);
+$("fitBtn")?.addEventListener("click", fitGraph);
+
+$("cypherBox")?.addEventListener("click", () => {
+  const q = $("cypherBox").textContent.trim();
+  if (!q) return;
+  document.querySelector('#tabs button[data-tab="cypher"]')?.click();
+  $("cypherInput").value = q;
+  runCypher();
+});
+
+$("viewPostmortemBtn")?.addEventListener("click", () => {
+  const md = (state.run && state.run.postmortem_md) || "";
+  if (!md) return toast("Run the agent first to generate a postmortem.", "err");
+  $("pmContent").textContent = md;
+  $("pmModal").classList.remove("hidden");
+});
+$("closePmBtn")?.addEventListener("click", () => $("pmModal").classList.add("hidden"));
+$("copyPmBtn")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("pmContent").textContent || "");
+    toast("Postmortem Markdown copied", "ok");
+  } catch { toast("Copy failed — select text manually", "err"); }
+});

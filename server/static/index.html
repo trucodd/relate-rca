@@ -66,6 +66,7 @@
           <div class="card-actions hidden" id="feedbackActions">
             <button id="confirmVerdictBtn" class="btn ghost small-btn">✓ Confirm</button>
             <button id="correctVerdictBtn" class="btn ghost small-btn">✎ Override</button>
+            <button id="viewPostmortemBtn" class="btn ghost small-btn hidden">📄 Postmortem</button>
           </div>
           <div class="phase-msg" id="phaseMsg">pick an incident, then run the agent</div>
         </aside>
@@ -88,12 +89,14 @@
       <footer class="statbar">
         <div class="chips" id="statChips"></div>
         <div class="playback">
+          <button id="prevBtn" title="previous step">⏮</button>
           <button id="playBtn" title="play trace">▶</button>
           <button id="pauseBtn" title="pause">⏸</button>
           <button id="stepBtn" title="next step">⏭</button>
+          <button id="fitBtn" title="fit graph to view">⌖</button>
           <span class="play-label" id="playLabel">idle</span>
         </div>
-        <div class="cypher" id="cypherBox">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
+        <div class="cypher" id="cypherBox" title="Click to run in Cypher Explorer" style="cursor:pointer">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
         <div class="spark" aria-hidden="true">✦</div>
       </footer>
     </section>
@@ -226,6 +229,19 @@
   </main>
 </div>
 
+
+<div id="pmModal" class="pm-modal hidden">
+  <div class="pm-card">
+    <div class="row-between">
+      <h3 style="margin:0">Generated Postmortem (Markdown)</h3>
+      <div class="row-gap" style="margin:0">
+        <button id="copyPmBtn" class="btn primary small-btn">Copy Markdown</button>
+        <button id="closePmBtn" class="btn ghost small-btn">✕</button>
+      </div>
+    </div>
+    <pre id="pmContent" class="pm-pre"></pre>
+  </div>
+</div>
 <div id="toast" class="toast hidden"></div>
 <script src="/assets/app.js"></script>
 </body>

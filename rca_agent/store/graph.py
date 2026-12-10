@@ -473,13 +473,8 @@ class RelateGraph:
         )
 
     def ingest_log(
-        self,
-        incident_id: str,
-        log_id: str,
-        ts: str,
-        service: str,
-        level: str,
-        message: str,
+        self, incident_id: str, log_id: str, ts: str, service: str,
+        level: str, message: str,
     ) -> None:
         self._db.execute(
             """

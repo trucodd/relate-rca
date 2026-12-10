@@ -255,6 +255,7 @@ def create_app() -> FastAPI:
             "candidates": state.get("candidates") or [],
             "hypotheses": state.get("hypotheses") or [],
             "remembered": state.get("remembered"),
+            "postmortem_md": state.get("postmortem_md") or "",
             "trace": state.get("trace") or [],
             "counts": db.counts(),
             "ground_truth": db.get_incident(iid)["ground_truth"],
