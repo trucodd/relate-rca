@@ -134,8 +134,13 @@ def heuristic_verify(
         if (db.get_service(h["service"]) or {}).get("kind") == "external" and h["service"] not in loud:
             score += 0.5  # quiet shared infra that several victims hit: prime suspect
         # ---- memory: precedent bonus from the agent's own past cases ---- #
+        # Human-verified cases (Confirm/Override -> confidence 0.99) carry full
+        # weight; the agent's own unverified cases are only a light nudge, so a
+        # wrong early diagnosis cannot poison later incidents at full weight.
         precedents = db.recall_cases(service=h["service"], exclude_incident=incident_id, limit=3)
-        score += 0.35 * min(len(precedents), 2)
+        trust = sum(0.6 if float(pr.get("confidence") or 0.0) >= 0.9 else 0.1
+                    for pr in precedents)
+        score += min(trust, 1.2)
         if score > best_score:
             best, best_score = h, score
             best_precedents = precedents

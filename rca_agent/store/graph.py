@@ -372,7 +372,7 @@ class RelateGraph:
             " RETURN c.incident_id AS incident_id, c.root_cause_service AS root_cause_service, "
             "c.change_id AS change_id, c.change_type AS change_type, c.confidence AS confidence, "
             "c.evidence_path AS evidence_path, c.ts AS ts "
-            "ORDER BY c.confidence DESC LIMIT $lim"
+            "ORDER BY c.confidence DESC, c.incident_id ASC LIMIT $lim"
         )
         return list(self._db.execute(cypher, params))
 
