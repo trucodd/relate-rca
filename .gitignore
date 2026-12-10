@@ -1,0 +1,17 @@
+# Regenerable artifacts. NOTE: data/incident_world.rl IS committed on purpose -
+# it is the persistent Relate store judges can open and inspect.
+data/*
+!data/incident_world.rl
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets
+.env
+
+# Eval outputs (regenerable)
+data/eval_results/

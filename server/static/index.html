@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>relate-rca — live incident console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
+  <link rel="stylesheet" href="/assets/app.css" />
+</head>
+<body>
+<div class="frame">
+
+  <nav class="topbar">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="5" cy="6" r="2.4" fill="#22d3ee"/><circle cx="19" cy="5" r="2.4" fill="#8b5cf6"/>
+        <circle cx="12" cy="12.5" r="2.8" fill="#8b5cf6"/><circle cx="18.5" cy="19" r="2.4" fill="#f85560"/>
+        <path d="M6.6 7.5L10 10.6M14 11L16.8 6.6M14.2 14L17 17.6" stroke="#5f6f95" stroke-width="1.3" stroke-linecap="round"/>
+      </svg>
+      <span>relate-rca</span>
+      <span class="sub">live incident console</span>
+    </div>
+    <div class="tabs" id="tabs">
+      <button data-tab="graph" class="active">Graph</button>
+      <button data-tab="ingest">Ingest</button>
+      <button data-tab="trace">Trace</button>
+      <button data-tab="eval">Eval</button>
+      <button data-tab="cypher">Cypher</button>
+    </div>
+    <div class="topright">
+      <button class="btn tour-btn" id="judgeTourBtn">⚡ 60s Judge Tour</button>
+      <span class="chip" id="brainChip">Brain: …</span>
+      <a class="chip ghost" href="/api/docs" target="_blank" rel="noopener">API</a>
+    </div>
+  </nav>
+
+  <div id="tourBanner" class="tour-banner hidden">
+    <div class="tour-badge" id="tourStepLabel">ACT 1/5</div>
+    <div class="tour-text" id="tourText">Starting 60s Judge Tour…</div>
+    <div class="tour-controls">
+      <button id="tourNext" class="btn primary">Next →</button>
+      <button id="tourStop" class="btn ghost">Exit</button>
+    </div>
+  </div>
+  <main>
+
+    <!-- ============ GRAPH ============ -->
+    <section id="tab-graph" class="tab active">
+      <div class="graph-wrap">
+        <div id="cy"></div>
+        <div class="legend">amber ring = paging alert &nbsp;·&nbsp; cyan = propagation path &nbsp;·&nbsp; red = root cause</div>
+
+        <aside class="incident-card" id="incidentCard">
+          <div class="card-label">INCIDENT</div>
+          <select id="incidentSelect" title="select incident"></select>
+          <h3 id="incTitle">—</h3>
+          <div class="kv"><span>Impact</span><b id="incImpact">—</b></div>
+          <div class="kv"><span>Root cause</span><b id="incRoot">—</b></div>
+          <div class="verdict" id="incVerdict"></div>
+          <div class="card-actions">
+            <button id="runAgent" class="btn primary">▶ Run agent</button>
+            <button id="resetMemory" class="btn ghost">Reset memory</button>
+          </div>
+          <div class="card-actions hidden" id="feedbackActions">
+            <button id="confirmVerdictBtn" class="btn ghost small-btn">✓ Confirm</button>
+            <button id="correctVerdictBtn" class="btn ghost small-btn">✎ Override</button>
+          </div>
+          <div class="phase-msg" id="phaseMsg">pick an incident, then run the agent</div>
+        </aside>
+
+        <aside class="node-panel hidden" id="nodePanel">
+          <button class="close" id="nodePanelClose">✕</button>
+          <div class="card-label">SERVICE</div>
+          <h3 id="npName">—</h3>
+          <div class="kv"><span>kind</span><b id="npKind">—</b></div>
+          <div class="kv"><span>team</span><b id="npTeam">—</b></div>
+          <div class="kv"><span>tier</span><b id="npTier">—</b></div>
+          <div class="kv"><span>SLO p99</span><b id="npSlo">—</b></div>
+          <div class="np-section"><h4>Paging in this incident</h4><div id="npAlerts" class="np-list"></div></div>
+          <div class="np-section"><h4>Deploys in window</h4><div id="npDeploys" class="np-list"></div></div>
+          <div class="np-section"><h4>ERROR logs (window)</h4><div id="npLogs" class="np-list"></div></div>
+          <div class="np-section"><h4>Agent memory (cases blaming this service)</h4><div id="npCases" class="np-list"></div></div>
+        </aside>
+      </div>
+
+      <footer class="statbar">
+        <div class="chips" id="statChips"></div>
+        <div class="playback">
+          <button id="playBtn" title="play trace">▶</button>
+          <button id="pauseBtn" title="pause">⏸</button>
+          <button id="stepBtn" title="next step">⏭</button>
+          <span class="play-label" id="playLabel">idle</span>
+        </div>
+        <div class="cypher" id="cypherBox">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
+        <div class="spark" aria-hidden="true">✦</div>
+      </footer>
+    </section>
+
+    <!-- ============ INGEST ============ -->
+    <section id="tab-ingest" class="tab">
+      <div class="cols">
+        <div class="col">
+          <div class="panel">
+            <h2>Live alert ingestion</h2>
+            <p class="muted">Webhooks land in the <b>same</b> Relate store as graph nodes — then the agent diagnoses them automatically. No canned data, no second database.</p>
+            <div class="code-box">POST /api/ingest/webhook?source=auto&amp;auto_diagnose=true</div>
+            <div class="fmt-row" id="fmtRow">
+              <button data-fmt="pagerduty" class="btn fmt">PagerDuty v2</button>
+              <button data-fmt="datadog" class="btn fmt">Datadog</button>
+              <button data-fmt="storm" class="btn fmt">Generic storm + deploy</button>
+            </div>
+            <textarea id="payloadBox" spellcheck="false"></textarea>
+            <div class="row-gap">
+              <label class="check"><input type="checkbox" id="autoDiag" checked /> auto-diagnose on arrival</label>
+              <button id="sendWebhook" class="btn primary">⇪ Send webhook</button>
+            </div>
+            <div class="row-gap">
+              <button class="btn sim" data-sim="pagerduty">⚡ simulate PagerDuty page</button>
+              <button class="btn sim" data-sim="datadog">⚡ simulate Datadog alert</button>
+              <button class="btn sim" data-sim="storm">⚡ simulate paging storm</button>
+            </div>
+            <p class="muted small">Simulate buttons POST the built-in sample payload for that source. The generic storm also ships a change event (like a CD webhook) so the agent can correlate deploy → outage.</p>
+          </div>
+        </div>
+        <div class="col">
+          <div class="panel" id="ingestResponse">
+            <h2>Response</h2>
+            <div id="ingestResult" class="ingest-result"><span class="muted">no webhook sent yet</span></div>
+          </div>
+          <div class="panel">
+            <h2>Engineering importers (OTel / Compose / GitHub)</h2>
+            <p class="muted small">Import real OpenTelemetry traces, Docker Compose topology, or GitHub commits directly into the <code>.rl</code> graph.</p>
+            <div class="fmt-row" id="impRow">
+              <button data-imp="otel" class="btn fmt">OTel Trace</button>
+              <button data-imp="compose" class="btn fmt">Docker Compose</button>
+              <button data-imp="github" class="btn fmt">GitHub Commits</button>
+            </div>
+            <textarea id="importBox" spellcheck="false" style="min-height:110px"></textarea>
+            <div class="row-gap">
+              <button id="runImportBtn" class="btn primary">⇪ Import into Relate</button>
+            </div>
+            <div id="importResult" class="ingest-result" style="margin-top:8px"><span class="muted">pick a sample and import</span></div>
+          </div>
+          <div class="panel">
+            <h2>Ingested incidents <span class="pill" id="ingestedCount">0</span></h2>
+            <div id="ingestedList" class="list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TRACE ============ -->
+    <section id="tab-trace" class="tab">
+      <div class="cols">
+        <div class="col narrow">
+          <div class="panel">
+            <h2>Audit runs</h2>
+            <p class="muted small">Every agent run is written back into the store as <code>(:Run)-[:STEP_IN]->(:TraceStep)</code>. On-calls verify the reasoning before acting.</p>
+            <select id="traceIncidentSelect"></select>
+            <div id="runList" class="list"></div>
+          </div>
+          <div class="panel">
+            <h2>Judge Cypher</h2>
+            <div class="code-box" id="traceCypher">MATCH (r:Run)-[:STEP_IN]->(t) RETURN r.run_id, t.idx, t.node, t.message</div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="panel" id="tracePanel">
+            <h2>Run timeline</h2>
+            <div id="traceVerdict" class="verdict"></div>
+            <div id="tracePath" class="path-chips"></div>
+            <div id="traceReasoning" class="reasoning"></div>
+            <div id="traceTimeline" class="timeline"><span class="muted">select a run</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ EVAL ============ -->
+    <section id="tab-eval" class="tab">
+      <div class="panel wide">
+        <div class="row-between">
+          <h2>Evaluation — precision you can check</h2>
+          <button id="evalRun" class="btn primary">Run full eval</button>
+        </div>
+        <p class="muted">30 incidents, ground truth stored as <code>(:Incident)-[:ROOT_CAUSE]->(:Service)</code> edges. With a single root cause per incident, service accuracy is recall@1 of that cause; change accuracy scores the correlated change id. Memory-cold vs memory-warm isolates what the agent's graph memory contributes; naive keyword RAG (no graph) is the villain. <b>Note: a full eval run resets the agent's memory and rebuilds it warm.</b></p>
+        <div id="evalStatus" class="phase-msg hidden"></div>
+        <div id="evalBars" class="eval-bars"></div>
+        <table class="eval-table" id="evalTable">
+          <thead><tr><th>predictor</th><th>n</th><th>service acc (recall@1)</th><th>change acc</th><th>mean steps</th><th>s/incident</th></tr></thead>
+          <tbody id="evalBody"></tbody>
+        </table>
+        <h3 class="mt">Per-incident detail — memory-warm run</h3>
+        <table class="eval-table" id="evalRowsTable">
+          <thead><tr><th>incident</th><th>predicted</th><th>ground truth</th><th>change</th><th>✓</th></tr></thead>
+          <tbody id="evalRowsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+
+    <!-- ============ CYPHER ============ -->
+    <section id="tab-cypher" class="tab">
+      <div class="panel wide">
+        <div class="row-between">
+          <h2>Live Cypher Explorer (read-only)</h2>
+          <button id="runCypherBtn" class="btn primary">▶ Run Cypher</button>
+        </div>
+        <p class="muted">Query the single embedded <code>data/incident_world.rl</code> file directly. Inspect topology, agent <code>Case</code> memory, or <code>Run</code>/<code>TraceStep</code> audit trails.</p>
+        <div class="fmt-row" id="cypherPresets">
+          <button class="btn fmt" data-q="MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20">Root Causes</button>
+          <button class="btn fmt" data-q="MATCH (c:Case)-[:BLAMES]->(s:Service) RETURN c.incident_id AS incident, s.name AS blamed, c.confidence AS conf, c.human_verified AS verified ORDER BY c.ts DESC LIMIT 20">Case Memory</button>
+          <button class="btn fmt" data-q="MATCH (r:Run)-[:STEP_IN]->(t:TraceStep) RETURN r.run_id AS run, t.idx AS step, t.node AS phase, t.message AS message ORDER BY r.ts DESC, t.idx LIMIT 25">Audit Trace</button>
+          <button class="btn fmt" data-q="MATCH (caller:Service)-[:CALLS*1..2]->(s:Service {name: 'payments-svc'}) RETURN DISTINCT caller.name AS impacted, caller.tier AS tier, caller.slo_p99_ms AS slo ORDER BY caller.tier">Blast Radius (payments-svc)</button>
+          <button class="btn fmt" data-q="MATCH (d:Deploy)-[:SHIPPED]->(s:Service) RETURN d.change_id AS id, s.name AS service, d.change_type AS type, d.description AS desc, d.ts AS ts ORDER BY d.ts DESC LIMIT 20">Recent Deploys</button>
+        </div>
+        <textarea id="cypherInput" spellcheck="false" style="min-height:86px">MATCH (c:Case)-[:BLAMES]->(s:Service) RETURN c.incident_id AS incident, s.name AS blamed, c.confidence AS conf LIMIT 20</textarea>
+        <div id="cypherMeta" class="phase-msg" style="margin-top:8px">Click a preset or write any read-only Cypher query.</div>
+        <div style="overflow:auto;margin-top:10px">
+          <table class="eval-table" id="cypherTable"><thead id="cypherHead"></thead><tbody id="cypherBody"></tbody></table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
