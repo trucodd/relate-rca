@@ -74,8 +74,11 @@ function renderStatChips() {
 
 async function loadWorld() {
   state.world = await api("/api/world");
-  $("brainChip").textContent = `Brain: ${state.world.brain}${state.world.llm_provider ? ":" + state.world.llm_provider : ""} · ${state.world.store_path}`;
+  $("brainChip").textContent = `Brain: ${state.world.brain}${state.world.llm_provider ? ":" + state.world.llm_provider : ""} - ${state.world.store_path}`;
   renderStatChips();
+  const n = state.world?.counts?.incidents;
+  const el = $("evalIncidentCount");
+  if (el && n != null) el.textContent = String(n);
 }
 
 async function loadGraph() {
@@ -262,7 +265,7 @@ function renderVerdict(run) {
     statusLine += " · ground truth unknown (live incident)";
   } else if (gt === v.root_cause_service) {
     el.className = "verdict ok";
-    statusLine += " · ✓ matches ground truth";
+    statusLine += " · OK matches ground truth";
   } else {
     el.className = "verdict bad";
     statusLine += ` · ✗ ground truth says ${gt}`;
@@ -416,7 +419,7 @@ function stepForward() {
 async function runAgent() {
   const btn = $("runAgent");
   btn.disabled = true;
-  $("phaseMsg").textContent = "agent thinking… (triage → localize → correlate → verify → remember → report)";
+  $("phaseMsg").textContent = "agent thinking... (triage → localize → correlate → verify → remember → report)";
   try {
     const run = await api(`/api/agent/run/${state.current}`, { method: "POST" });
     state.run = run;
@@ -512,14 +515,15 @@ async function simulate(kind) {
 
 async function ingestCall(url, body) {
   $("sendWebhook") && ($("sendWebhook").disabled = true);
-  $("ingestResult").innerHTML = '<span class="muted">ingesting…</span>';
+  $("ingestResult").innerHTML = '<span class="muted">ingesting...</span>';
   try {
     const res = await api(url, { method: "POST", body: body ? JSON.stringify(body) : undefined });
     renderIngestResponse(res);
     state.world = await api("/api/world");
     renderStatChips();
     await loadIncidents();
-    toast(`Ingested ${res.incident_id} — ${res.verdict ? "agent verdict ready" : "stored"}`, "ok");
+    await refreshIngestedList();
+    toast(`Ingested ${res.incident_id} - ${res.verdict ? "agent verdict ready" : "stored"}`, "ok");
     return res;
   } catch (e) {
     $("ingestResult").innerHTML = `<span class="muted">failed: ${esc(e.message)}</span>`;
@@ -577,16 +581,16 @@ async function refreshIngestedList() {
     ? live.map((i) => `
         <div class="list-item" data-iid="${esc(i.incident_id)}">
           <span class="id">${esc(i.incident_id)}</span>
-          <span class="meta">${esc(i.title || "")} · ${esc(i.source)}</span>
+          <span class="meta">${esc(i.title || "")} - ${esc(i.source)}</span>
           <span class="badge ${esc(i.severity || "medium")}">${esc(i.severity || "medium")}</span>
         </div>`).join("")
-    : '<span class="muted small">nothing ingested yet — fire a webhook on the left</span>';
-  $("ingestedList").addEventListener("click", async (e) => {
+    : '<span class="muted small">nothing ingested yet - fire a webhook on the left</span>';
+  $("ingestedList").onclick = async (e) => {
     const item = e.target.closest("[data-iid]");
     if (!item) return;
     document.querySelector('#tabs [data-tab="graph"]').click();
     await selectIncident(item.dataset.iid);
-  });
+  };
 }
 
 /* ---------------- trace tab ---------------- */
@@ -659,7 +663,7 @@ async function runEval() {
   st.classList.remove("hidden");
   try {
     const { job_id } = await api("/api/eval/run", { method: "POST" });
-    st.textContent = "eval job started…";
+    st.textContent = "eval job started...";
     for (;;) {
       await new Promise((r) => setTimeout(r, 900));
       const s = await api(`/api/eval/status/${job_id}`);
@@ -712,8 +716,8 @@ async function loadEvalResults() {
   const warm = results.find((r) => r.file.includes("warm")) || results[0];
   $("evalRowsBody").innerHTML = (warm.summary.rows || []).map((r) => `
     <tr><td>${esc(r.incident_id)}</td><td>${esc(r.predicted_service)}</td>
-    <td>${esc(r.ground_truth_service)}</td><td>${r.change_correct ? "✓ matched" : "✗"}</td>
-    <td class="${r.service_correct ? "ok" : "miss"}">${r.service_correct ? "✓" : "✗"}</td></tr>`).join("");
+    <td>${esc(r.ground_truth_service)}</td><td>${r.change_correct ? "OK matched" : "✗"}</td>
+    <td class="${r.service_correct ? "ok" : "miss"}">${r.service_correct ? "OK" : "✗"}</td></tr>`).join("");
 }
 
 function wireSplitter() {
@@ -847,6 +851,7 @@ async function runImport() {
     renderStatChips();
     await loadGraph();
     if (r.incident_id) await loadIncidents();
+    await refreshIngestedList();
     $("importResult").innerHTML = `<pre>${esc(JSON.stringify(r, null, 2))}</pre>`;
     toast(`Imported ${_activeImportKind} into Relate store`, "ok");
   } catch (e) { toast(e.message, "err"); }
@@ -924,7 +929,7 @@ async function advanceTour(step) {
   $("tourBanner").classList.remove("hidden");
   $("tourStepLabel").textContent = act.label;
   $("tourText").textContent = act.text;
-  $("tourNext").textContent = _tourIdx === TOUR_ACTS.length - 1 ? "Finish ✓" : "Next →";
+  $("tourNext").textContent = _tourIdx === TOUR_ACTS.length - 1 ? "Finish OK" : "Next →";
   await act.run();
 }
 
