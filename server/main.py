@@ -278,8 +278,8 @@ def create_app() -> FastAPI:
         return {"cases": [dict(r) for r in rows], "count": len(rows)}
 
     @app.get("/api/runs")
-    async def runs(limit: int = 20):
-        return {"runs": db.list_runs(limit=min(limit, 100))}
+    async def runs(limit: int = 20, incident_id: str | None = None):
+        return {"runs": db.list_runs(limit=min(limit, 100), incident_id=incident_id)}
 
     @app.get("/api/run/{run_id}")
     async def run_detail(run_id: str):
