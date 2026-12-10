@@ -62,7 +62,7 @@ class RelateGraph:
             """
             UNWIND $rows AS r
             MERGE (s:Service {name: r.name})
-            SET s.kind = r.kind, s.team = r.team, s.tier = r.tier, s.slo_p99_ms = r.slo
+            SET s.kind = r.kind, s.team = r.team, s.tier = r.tier, s.slo_p99_ms = r.slo_p99_ms
             WITH s WHERE s.team <> 'external'
             MATCH (t:Team {name: s.team})
             MERGE (s)-[:OWNED_BY]->(t)
