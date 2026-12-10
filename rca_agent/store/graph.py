@@ -549,7 +549,7 @@ class RelateGraph:
     ) -> None:
         """Persist one agent run: the Run node, its TraceStep nodes, blame and
         evidence edges. Inspectable with plain Cypher, e.g.
-        MATCH (r:Run {run_id: $id})-[:STEP_IN]->(t) RETURN t.node, t.message"""
+        MATCH (t:TraceStep)-[:STEP_IN]->(r:Run {run_id: $id}) RETURN t.node, t.message"""
         evidence = evidence or {}
         self._db.execute(
             """

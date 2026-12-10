@@ -160,13 +160,13 @@
         <div class="col narrow">
           <div class="panel">
             <h2>Audit runs</h2>
-            <p class="muted small">Every agent run is written back into the store as <code>(:Run)-[:STEP_IN]->(:TraceStep)</code>. On-calls verify the reasoning before acting.</p>
+            <p class="muted small">Every agent run is written back into the store as <code>(:TraceStep)-[:STEP_IN]->(:Run)</code>. On-calls verify the reasoning before acting.</p>
             <select id="traceIncidentSelect"></select>
             <div id="runList" class="list"></div>
           </div>
           <div class="panel">
             <h2>Judge Cypher</h2>
-            <div class="code-box" id="traceCypher">MATCH (r:Run)-[:STEP_IN]->(t) RETURN r.run_id, t.idx, t.node, t.message</div>
+            <div class="code-box" id="traceCypher">MATCH (t:TraceStep)-[:STEP_IN]->(r:Run) RETURN r.run_id, t.idx, t.node, t.message ORDER BY t.idx</div>
           </div>
         </div>
         <div class="col">
@@ -215,7 +215,7 @@
         <div class="fmt-row" id="cypherPresets">
           <button class="btn fmt" data-q="MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20">Root Causes</button>
           <button class="btn fmt" data-q="MATCH (c:Case)-[:BLAMES]->(s:Service) RETURN c.incident_id AS incident, s.name AS blamed, c.confidence AS conf, c.human_verified AS verified ORDER BY c.ts DESC LIMIT 20">Case Memory</button>
-          <button class="btn fmt" data-q="MATCH (r:Run)-[:STEP_IN]->(t:TraceStep) RETURN r.run_id AS run, t.idx AS step, t.node AS phase, t.message AS message ORDER BY r.ts DESC, t.idx LIMIT 25">Audit Trace</button>
+          <button class="btn fmt" data-q="MATCH (t:TraceStep)-[:STEP_IN]->(r:Run) RETURN r.run_id AS run, t.idx AS step, t.node AS phase, t.message AS message ORDER BY r.ts DESC, t.idx LIMIT 25">Audit Trace</button>
           <button class="btn fmt" data-q="MATCH (caller:Service)-[:CALLS*1..2]->(s:Service {name: 'payments-svc'}) RETURN DISTINCT caller.name AS impacted, caller.tier AS tier, caller.slo_p99_ms AS slo ORDER BY caller.tier">Blast Radius (payments-svc)</button>
           <button class="btn fmt" data-q="MATCH (d:Deploy)-[:SHIPPED]->(s:Service) RETURN d.change_id AS id, s.name AS service, d.change_type AS type, d.description AS desc, d.ts AS ts ORDER BY d.ts DESC LIMIT 20">Recent Deploys</button>
         </div>

@@ -648,7 +648,7 @@ async function showRun(runId) {
       <details><summary>detail JSON</summary><pre>${esc(JSON.stringify(s.detail || {}, null, 2))}</pre></details>
     </div>`).join("");
   $("traceCypher").textContent =
-    `MATCH (r:Run {run_id:'${runId}'})-[:STEP_IN]->(t) RETURN t.idx, t.node, t.message ORDER BY t.idx`;
+    `MATCH (t:TraceStep)-[:STEP_IN]->(r:Run {run_id:'${runId}'}) RETURN t.idx, t.node, t.message ORDER BY t.idx`;
 }
 
 /* ---------------- eval tab ---------------- */
@@ -845,7 +845,7 @@ const TOUR_ACTS = [
   },
   {
     label: "ACT 3/5 · AUDIT TRAIL",
-    text: "Every phase is persisted in the SAME .rl file as (:Run)-[:STEP_IN]->(:TraceStep) + evidence edges so on-calls can verify before rolling back.",
+    text: "Every phase is persisted in the SAME .rl file as (:TraceStep)-[:STEP_IN]->(:Run) + evidence edges so on-calls can verify before rolling back.",
     run: async () => { document.querySelector('#tabs button[data-tab="trace"]').click(); },
   },
   {
