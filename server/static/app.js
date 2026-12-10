@@ -716,9 +716,56 @@ async function loadEvalResults() {
     <td class="${r.service_correct ? "ok" : "miss"}">${r.service_correct ? "✓" : "✗"}</td></tr>`).join("");
 }
 
+function wireSplitter() {
+  const wrap = document.querySelector(".graph-wrap");
+  const splitter = $("graphSplitter");
+  if (!wrap || !splitter) return;
+
+  let dragging = false;
+  const onMove = (clientX) => {
+    const rect = wrap.getBoundingClientRect();
+    const styles = getComputedStyle(wrap);
+    const padR = parseFloat(styles.paddingRight) || 0;
+    const padL = parseFloat(styles.paddingLeft) || 0;
+    const splitterW = splitter.getBoundingClientRect().width || 10;
+    const minSide = 260;
+    const minGraph = 280;
+    const total = rect.width - padL - padR - splitterW;
+    let side = rect.right - padR - clientX - splitterW / 2;
+    side = Math.max(minSide, Math.min(side, total - minGraph));
+    wrap.style.setProperty("--side-w", `${Math.round(side)}px`);
+    if (state.cy) state.cy.resize();
+  };
+
+  const stop = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    wrap.classList.remove("resizing");
+    splitter.classList.remove("dragging");
+    if (splitter.releasePointerCapture && e?.pointerId != null) {
+      try { splitter.releasePointerCapture(e.pointerId); } catch {}
+    }
+    if (state.cy) state.cy.resize();
+  };
+
+  splitter.addEventListener("pointerdown", (e) => {
+    if (window.matchMedia("(max-width: 900px)").matches) return;
+    dragging = true;
+    wrap.classList.add("resizing");
+    splitter.classList.add("dragging");
+    splitter.setPointerCapture?.(e.pointerId);
+    onMove(e.clientX);
+    e.preventDefault();
+  });
+  splitter.addEventListener("pointermove", (e) => { if (dragging) onMove(e.clientX); });
+  splitter.addEventListener("pointerup", stop);
+  splitter.addEventListener("pointercancel", stop);
+}
+
 /* ---------------- wiring ---------------- */
 async function init() {
   wireTabs();
+  wireSplitter();
   wireIngest();
   await ensureSamples().catch(() => {});
   $("incidentSelect").addEventListener("change", (e) => selectIncident(e.target.value));

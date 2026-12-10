@@ -108,15 +108,32 @@ main { flex: 1; min-height: 0; display: flex; }
 /* ---------- graph tab ---------- */
 .graph-wrap {
   position: relative; flex: 1; min-height: 0;
-  display: grid; grid-template-columns: 300px 1fr; gap: 12px; padding: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 10px minmax(260px, var(--side-w, 340px));
+  gap: 0; padding: 12px; align-items: stretch;
 }
 #cy {
-  position: relative; width: 100%; height: 100%; min-height: 0;
+  position: relative; width: 100%; height: 100%; min-height: 420px; min-width: 0;
   border: 1px solid var(--border-soft); border-radius: 14px;
   background: rgba(10, 14, 26, .45);
 }
+.splitter {
+  display: flex; align-items: center; justify-content: center;
+  cursor: col-resize; user-select: none; touch-action: none;
+  border-radius: 8px; margin: 0 2px;
+}
+.splitter span {
+  width: 4px; height: 56px; border-radius: 99px;
+  background: linear-gradient(180deg, rgba(34,211,238,.15), rgba(139,92,246,.65), rgba(34,211,238,.15));
+  border: 1px solid rgba(139,92,246,.35);
+  box-shadow: 0 0 0 1px rgba(34,211,238,.08);
+}
+.splitter:hover span, .splitter.dragging span {
+  background: linear-gradient(180deg, rgba(34,211,238,.35), rgba(34,211,238,.9), rgba(139,92,246,.9));
+  box-shadow: 0 0 10px rgba(34,211,238,.35);
+}
+.graph-wrap.resizing, .graph-wrap.resizing * { cursor: col-resize !important; user-select: none !important; }
 .legend {
-  position: absolute; right: 26px; top: 22px; z-index: 5;
+  position: absolute; left: 26px; top: 22px; z-index: 5;
   color: var(--dim); font-size: 11.5px;
   background: rgba(10, 14, 26, .88); border: 1px solid var(--border-soft);
   border-radius: 8px; padding: 6px 10px; pointer-events: none;
@@ -321,8 +338,23 @@ main { flex: 1; min-height: 0; display: flex; }
 .hidden { display: none !important; }
 
 @media (max-width: 900px) {
-  .graph-wrap { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .incident-card { max-height: 240px; }
+  body { height: auto; min-height: 100vh; overflow: auto; }
+  main { overflow: visible; min-height: auto; }
+  .tab.active { min-height: auto; }
+  .topbar { flex-wrap: wrap; gap: 10px; }
+  .tabs { order: 3; width: 100%; overflow-x: auto; }
+  .graph-wrap {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(52vh, 1fr) auto;
+    gap: 10px;
+    min-height: auto;
+  }
+  #cy { min-height: 52vh; }
+  .splitter { display: none !important; }
+  .incident-card { max-height: none; }
+  .node-panel { right: 10px; left: 10px; width: auto; top: 56px; bottom: auto; max-height: 60vh; }
+  .statbar { flex-wrap: wrap; }
+  .cypher { min-width: 0; width: 100%; order: 10; white-space: normal; word-break: break-word; }
 }
 
 .pm-modal {
