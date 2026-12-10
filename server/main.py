@@ -43,12 +43,14 @@ from rca_agent.schema import Prediction
 from rca_agent.store.graph import RelateGraph
 from rca_agent.utils import shift
 
-db: RelateGraph = None            # opened in main(), used from the loop thread
+db: RelateGraph = None            # opened at startup, used from the loop thread
 agent = None                      # RCA agent (LLM brain if configured)
 chat_model = None
 _positions: dict | None = None
 _eval_jobs: dict = {}             # job_id -> status dict
 _eval_running = False
+_ready = False
+_init_error: str | None = None
 
 
 def compute_positions(services: list[str], edges: list[tuple[str, str]]) -> dict:
@@ -145,8 +147,19 @@ class ImportBody(BaseModel):
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # the store connection is already bound to the (loop) thread; warm it
-        db.counts()
+        global db, agent, chat_model, _ready, _init_error
+        if not _ready and _init_error is None:
+            try:
+                if db is None:
+                    db = RelateGraph(settings.store_path)
+                if agent is None:
+                    chat_model = make_chat_model(settings)
+                    agent = make_rca_agent(chat_model, db)
+                _ready = True
+                print(f"[rca] ready brain={agent.brain} store={settings.store_path}", flush=True)
+            except Exception as exc:
+                _init_error = f"{type(exc).__name__}: {exc}"
+                print(f"[rca] init failed: {_init_error}", flush=True)
         yield
 
     app = FastAPI(title="relate-rca live console", docs_url="/api/docs", lifespan=lifespan)
@@ -469,7 +482,13 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "brain": agent.brain, "jobs": len(_eval_jobs)}
+        return {
+            "ok": True,
+            "ready": _ready,
+            "brain": agent.brain if agent else None,
+            "jobs": len(_eval_jobs),
+            "error": _init_error,
+        }
 
     # ---- static SPA (same origin, port 3000) ---- #
     app.mount("/assets", StaticFiles(directory=ROOT / "server" / "static"), name="assets")
@@ -482,13 +501,22 @@ def create_app() -> FastAPI:
 
 
 def main() -> None:
-    global db, agent, chat_model
-    db = RelateGraph(settings.store_path)
-    chat_model = make_chat_model(settings)
-    agent = make_rca_agent(chat_model, db)
+    global db, agent, chat_model, _ready, _init_error
     import uvicorn
+
     port = int(os.environ.get("PORT", "3000"))
-    uvicorn.run(create_app(), host="0.0.0.0", port=port, log_level="warning")
+    print(f"[rca] starting on 0.0.0.0:{port} store={settings.store_path}", flush=True)
+    try:
+        # Init on the main thread (same thread uvicorn will use): relate-db is thread-affine.
+        db = RelateGraph(settings.store_path)
+        chat_model = make_chat_model(settings)
+        agent = make_rca_agent(chat_model, db)
+        _ready = True
+        print(f"[rca] ready brain={agent.brain}", flush=True)
+    except Exception as exc:
+        _init_error = f"{type(exc).__name__}: {exc}"
+        print(f"[rca] init failed (will still serve health): {_init_error}", flush=True)
+    uvicorn.run(create_app(), host="0.0.0.0", port=port, log_level="info")
 
 
 if __name__ == "__main__":
