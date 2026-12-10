@@ -1,11 +1,28 @@
 """Tests for OpenTelemetry, Docker Compose, and GitHub commit importers."""
 
+import json
+
+import pytest
+
 from rca_agent.importers import (
     import_compose,
     import_github_commits,
     import_otel_traces,
     sample_import,
 )
+from rca_agent.store.graph import RelateGraph
+
+
+@pytest.fixture()
+def db(world_dir, tmp_path):
+    """Fresh store per test so imports don't pollute the shared session DB."""
+    store = RelateGraph(tmp_path / "import_world.rl")
+    store.load_world(
+        json.loads((world_dir / "world.json").read_text(encoding="utf-8")),
+        json.loads((world_dir / "ops.json").read_text(encoding="utf-8")),
+    )
+    yield store
+    store.close()
 
 
 def test_import_otel_creates_edges_and_incident(db):

@@ -472,6 +472,37 @@ class RelateGraph:
              "metric": metric, "val": float(value), "sev": severity, "msg": message},
         )
 
+    def ingest_log(
+        self,
+        incident_id: str,
+        log_id: str,
+        ts: str,
+        service: str,
+        level: str,
+        message: str,
+    ) -> None:
+        self._db.execute(
+            """
+            MERGE (s:Service {name: $svc})
+            ON CREATE SET s.kind = 'external', s.team = 'external',
+                          s.tier = 'medium', s.slo_p99_ms = 500
+            """,
+            {"svc": service},
+        )
+        self._db.execute(
+            """
+            MATCH (i:Incident {incident_id: $iid})
+            MATCH (s:Service {name: $svc})
+            MERGE (l:LogLine {log_id: $lid})
+            SET l.ts = $ts, l.service = $svc, l.level = $lvl, l.message = $msg
+            MERGE (i)-[:HAS_LOG]->(l)
+            MERGE (l)-[:FROM]->(s)
+            """,
+            {"iid": incident_id, "lid": log_id, "ts": ts, "svc": service,
+             "lvl": level, "msg": message},
+        )
+        self._commit()
+
     def ingest_deploy(
         self, change_id: str, ts: str, service: str, author: str,
         change_type: str, description: str, risk: str,
