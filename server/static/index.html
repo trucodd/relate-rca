@@ -49,8 +49,21 @@
     <!-- ============ GRAPH ============ -->
     <section id="tab-graph" class="tab active">
       <div class="graph-wrap">
-        <div id="cy"></div>
-        <div class="legend"><span class="legend-item"><span class="legend-dot amber"></span>Paging Alert</span><span class="legend-item"><span class="legend-dot cyan"></span>Propagation Path</span><span class="legend-item"><span class="legend-dot red"></span>Root Cause</span></div>
+        <div class="graph-main">
+          <div id="cy"></div>
+          <div class="legend"><span class="legend-item"><span class="legend-dot amber"></span>Paging Alert</span><span class="legend-item"><span class="legend-dot cyan"></span>Propagation Path</span><span class="legend-item"><span class="legend-dot red"></span>Root Cause</span></div>
+          <div class="playback-bar">
+            <div class="playback">
+              <button id="prevBtn" title="previous step">|<</button>
+              <button id="playBtn" title="play trace">></button>
+              <button id="pauseBtn" title="pause">||</button>
+              <button id="stepBtn" title="next step">>|</button>
+              <button id="fitBtn" title="fit graph to view">[ ]</button>
+              <span class="play-label" id="playLabel">idle</span>
+            </div>
+            <div class="cypher" id="cypherBox" title="Click to run in Cypher Explorer" style="cursor:pointer">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
+          </div>
+        </div>
 
         <div class="splitter" id="graphSplitter" role="separator" aria-orientation="vertical" aria-label="Resize panels" title="Drag to resize">
           <span></span>
@@ -92,16 +105,6 @@
 
       <footer class="statbar">
         <div class="chips" id="statChips"></div>
-        <div class="playback">
-          <button id="prevBtn" title="previous step">|<</button>
-          <button id="playBtn" title="play trace">></button>
-          <button id="pauseBtn" title="pause">||</button>
-          <button id="stepBtn" title="next step">>|</button>
-          <button id="fitBtn" title="fit graph to view">[ ]</button>
-          <span class="play-label" id="playLabel">idle</span>
-        </div>
-        <div class="cypher" id="cypherBox" title="Click to run in Cypher Explorer" style="cursor:pointer">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
-        <div class="spark" aria-hidden="true">✦</div>
       </footer>
     </section>
 

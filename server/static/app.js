@@ -156,15 +156,15 @@ async function loadGraph() {
         selector: "edge",
         style: {
           width: 1.1, "line-color": "#2d3a52",
-          "target-arrow-color": "#2d3a52", "target-arrow-shape": "triangle",
-          "arrow-scale": 0.65, "curve-style": "bezier", opacity: 0.65,
+          "target-arrow-color": "#2d3a52", "target-arrow-shape": "none",
+          "curve-style": "straight", opacity: 0.65,
         },
       },
       {
         selector: "edge.pathEdge",
         style: {
           width: 2.4, "line-color": "#38bdf8", "target-arrow-color": "#38bdf8",
-          "arrow-scale": 0.9, opacity: 1, underlayOpacity: 0,
+          "curve-style": "straight", opacity: 1, underlayOpacity: 0,
         },
       },
       { selector: "edge.dim", style: { opacity: 0.06 } },
