@@ -120,5 +120,6 @@ class EvalSummary(BaseModel):
     service_accuracy: float
     change_accuracy: float
     mean_tool_calls: float
+    mean_steps: float = 0.0
     mean_seconds: float
     rows: list[EvalRow]

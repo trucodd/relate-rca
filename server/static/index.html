@@ -223,7 +223,7 @@
           <button class="btn fmt" data-q="MATCH (caller:Service)-[:CALLS*1..2]->(s:Service {name: 'payments-svc'}) RETURN DISTINCT caller.name AS impacted, caller.tier AS tier, caller.slo_p99_ms AS slo ORDER BY caller.tier">Blast Radius (payments-svc)</button>
           <button class="btn fmt" data-q="MATCH (d:Deploy)-[:SHIPPED]->(s:Service) RETURN d.change_id AS id, s.name AS service, d.change_type AS type, d.description AS desc, d.ts AS ts ORDER BY d.ts DESC LIMIT 20">Recent Deploys</button>
         </div>
-        <textarea id="cypherInput" spellcheck="false" style="min-height:86px">MATCH (c:Case)-[:BLAMES]->(s:Service) RETURN c.incident_id AS incident, s.name AS blamed, c.confidence AS conf LIMIT 20</textarea>
+        <textarea id="cypherInput" spellcheck="false" style="min-height:86px">MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20</textarea>
         <div id="cypherMeta" class="phase-msg" style="margin-top:8px">Click a preset or write any read-only Cypher query.</div>
         <div style="overflow:auto;margin-top:10px">
           <table class="eval-table" id="cypherTable"><thead id="cypherHead"></thead><tbody id="cypherBody"></tbody></table>

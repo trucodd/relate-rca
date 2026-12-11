@@ -135,11 +135,18 @@ def heuristic_verify(
             score += 0.5  # quiet shared infra that several victims hit: prime suspect
         # ---- memory: precedent bonus from the agent's own past cases ---- #
         # Human-verified cases (Confirm/Override -> confidence 0.99) carry full
-        # weight; the agent's own unverified cases are only a light nudge, so a
-        # wrong early diagnosis cannot poison later incidents at full weight.
+        # weight. Agent-written cases are a moderate nudge (not blind trust), so
+        # memory helps on repeats without letting one bad early diagnosis dominate.
         precedents = db.recall_cases(service=h["service"], exclude_incident=incident_id, limit=3)
-        trust = sum(0.6 if float(pr.get("confidence") or 0.0) >= 0.9 else 0.1
-                    for pr in precedents)
+        trust = 0.0
+        for pr in precedents:
+            conf = float(pr.get("confidence") or 0.0)
+            if conf >= 0.9:
+                trust += 0.6   # human-verified / very high confidence
+            elif conf >= 0.5:
+                trust += 0.35  # agent case with plausible confidence
+            else:
+                trust += 0.1   # low-confidence case: minimal influence
         score += min(trust, 1.2)
         if score > best_score:
             best, best_score = h, score

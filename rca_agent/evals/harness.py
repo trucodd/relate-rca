@@ -52,6 +52,7 @@ def evaluate_predictor(
         service_accuracy=sum(r.service_correct for r in rows) / n,
         change_accuracy=sum(r.change_correct for r in rows) / n,
         mean_tool_calls=sum(r.tool_calls for r in rows) / n,
+        mean_steps=sum(r.steps for r in rows) / n,
         mean_seconds=sum(r.seconds for r in rows) / n,
         rows=rows,
     )

@@ -519,9 +519,14 @@ async function ingestCall(url, body) {
   try {
     const res = await api(url, { method: "POST", body: body ? JSON.stringify(body) : undefined });
     renderIngestResponse(res);
-    state.world = await api("/api/world");
-    renderStatChips();
-    await loadIncidents();
+    // Refresh store/graph state first, but never let a secondary refresh
+    // failure hide the successful ingest or skip the ingested-incidents list.
+    try {
+      state.world = await api("/api/world");
+      renderStatChips();
+    } catch (e) { console.warn("world refresh failed after ingest", e); }
+    try { await loadIncidents(); }
+    catch (e) { console.warn("incident list refresh failed after ingest", e); }
     await refreshIngestedList();
     toast(`Ingested ${res.incident_id} - ${res.verdict ? "agent verdict ready" : "stored"}`, "ok");
     return res;
@@ -705,10 +710,11 @@ async function loadEvalResults() {
   }
   body.innerHTML = results.map(({ file, summary }) => {
     const tag = file.replace("eval_", "").replace(".json", "");
+    const meanSteps = Number(summary.mean_steps ?? summary.mean_tool_calls ?? 0);
     return `<tr><td><span class="tag">${esc(tag)}</span>${esc(summary.predictor)}</td><td>${summary.n}</td>
       <td><b>${Math.round(summary.service_accuracy * 100)}%</b></td>
       <td>${Math.round(summary.change_accuracy * 100)}%</td>
-      <td>${summary.mean_tool_calls.toFixed(1)}</td><td>${summary.mean_seconds.toFixed(2)}</td></tr>`;
+      <td>${meanSteps.toFixed(1)}</td><td>${summary.mean_seconds.toFixed(2)}</td></tr>`;
   }).join("");
   const colored = ["#22d3ee", "#8b5cf6", "#f85560"];
   bars.innerHTML = results.map(({ summary }, i) =>
@@ -793,6 +799,7 @@ async function init() {
     await loadWorld();
     await loadGraph();
     await loadIncidents();
+    await refreshIngestedList();
     applyAlertHighlights();
   } catch (e) {
     toast(`Failed to load: ${e.message}`, "err");

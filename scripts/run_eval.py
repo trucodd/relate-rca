@@ -71,7 +71,7 @@ def main() -> None:
     t.add_column("mean steps", justify="right")
     for s in summaries:
         t.add_row(s.predictor, str(s.n), f"{s.service_accuracy:.0%}", f"{s.change_accuracy:.0%}",
-                  f"{s.mean_tool_calls:.1f}")
+                  f"{s.mean_steps:.1f}")
     console.print(t)
     warm_gain = (
         f"memory effect: cold {s_cold.service_accuracy:.0%} -> warm {s_warm.service_accuracy:.0%}"

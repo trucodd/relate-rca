@@ -65,9 +65,10 @@ Degradation observed on: {impact}. Severity: {triage.get('severity', 'SEV2')}.
 """
     for line in lines:
         md += f"  - `{line}`\n"
-    md += """
+    remediation = result.get("remediation") or "Investigate root service and roll back recent changes."
+    md += f"""
 ## Immediate Remediation
-{result.get('remediation') or 'Investigate root service and roll back recent changes.'}
+{remediation}
 
 ## Recommendations
 """
