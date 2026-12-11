@@ -166,6 +166,7 @@ async function loadGraph() {
         selector: "edge.pathEdge",
         style: {
           width: 2.4, "line-color": "#38bdf8", "target-arrow-color": "#38bdf8",
+          "target-arrow-shape": "triangle", "arrow-scale": 0.9,
           "curve-style": "straight", opacity: 1, underlayOpacity: 0,
         },
       },
@@ -211,10 +212,8 @@ async function selectIncident(iid) {
   state.run = null;
   stopPlayback();
   resetCyVisual();
-  // the playback-bar strip always shows the evidence-path query of the
-  // selected incident (click it to open it in the Cypher Explorer)
-  $("cypherBox").textContent =
-    `MATCH (i:Incident {incident_id:'${iid}'})-[:HAS_ALERT]->(a)-[:ON]->(s)<-[:CALLS*1..3]-(root)<-[:SHIPPED]-(:Deploy) RETURN DISTINCT root.name, s.name LIMIT 6`;
+  // playback-bar strip shows the representative Cypher query for the current phase
+  $("cypherBox").textContent = PHASE_CYPHER(iid).triage;
   $("pmInline")?.classList.add("hidden");
   const inc = state.detail.incident;
   const live = !!inc.source;
@@ -307,14 +306,53 @@ function applyAlertHighlights() {
   return alerting;
 }
 
+function applyVerifyHighlights(run) {
+  const path = ((run && run.verdict && run.verdict.evidence_path) || []).filter(Boolean);
+  const rootSvc = (run && run.verdict && run.verdict.root_cause_service) || null;
+  resetCyVisual();
+  const alerting = new Set(applyAlertHighlights());
+  state.cy.edges().addClass("dim");
+  state.cy.nodes().addClass("dim");
+  // Keep alerting services visible for context even when off the evidence path.
+  alerting.forEach((n) => {
+    const el = state.cy.getElementById(n);
+    if (el.length) el.removeClass("dim");
+  });
+
+  path.forEach((n, i) => {
+    const el = state.cy.getElementById(n);
+    if (!el.length) return;
+    el.removeClass("dim");
+    const isRoot = rootSvc ? n === rootSvc : (i === path.length - 1);
+    if (isRoot) {
+      el.removeClass("alerting path").addClass("root");
+    } else if (alerting.has(n)) {
+      // Preserve paging-alert (orange) for symptom nodes; don't overwrite with path blue.
+      el.removeClass("path root").addClass("alerting");
+    } else {
+      el.removeClass("root alerting").addClass("path");
+    }
+    if (i < path.length - 1) {
+      const e = state.cy.getElementById(`${n}->${path[i + 1]}`);
+      if (e.length) e.removeClass("dim").addClass("pathEdge");
+    }
+  });
+
+  // If the verdict root is missing from the path, still mark it explicitly.
+  if (rootSvc && !path.includes(rootSvc)) {
+    const el = state.cy.getElementById(rootSvc);
+    if (el.length) el.removeClass("dim path alerting").addClass("root");
+  }
+}
+
 /* ---------------- playback ---------------- */
 const PHASE_CYPHER = (iid) => ({
-  triage: `MATCH (i:Incident {incident_id:'${iid}'})-[:HAS_ALERT]->(a)-[:ON]->(s) RETURN s.name, a.severity`,
-  localize: `MATCH (v:Service)-[:CALLS*1..2]->(d) WHERE v.name IN $loud RETURN DISTINCT d.name`,
-  correlate: `MATCH (d:Deploy)-[:SHIPPED]->(s) WHERE d.ts <= $onset + 10min AND d.ts >= $onset - 90min RETURN d.change_id, s.name`,
-  verify: `MATCH p = shortestPath((victim)-[:CALLS*1..5]->(root)) RETURN [n IN nodes(p) | n.name]`,
-  remember: `MATCH (c:Case)-[:BLAMES]->(s) RETURN c.incident_id, s.name, c.confidence`,
-  report: `MATCH (r:Run)-[:RUN_OF]->(:Incident) RETURN r.verdict_service, r.confidence`,
+  triage: `MATCH (i:Incident {incident_id:'${iid}'})-[:HAS_ALERT]->(a:Alert)-[:ON]->(s:Service)\nRETURN s.name AS service, a.severity, a.metric, a.value ORDER BY a.severity`,
+  localize: `MATCH (symptom:Service)-[:CALLS*1..3]->(dep:Service)\nWHERE symptom.name IN $alerting_services\nRETURN DISTINCT dep.name AS candidate`,
+  correlate: `MATCH (d:Deploy)-[:SHIPPED]->(s:Service)\nWHERE d.ts >= $window_start AND d.ts <= $window_end\nRETURN d.change_id, s.name AS service, d.change_type, d.risk_score ORDER BY d.ts DESC`,
+  verify: `MATCH p = shortestPath((symptom:Service)-[:CALLS*1..5]->(root:Service))\nWHERE symptom.name = $symptom AND root.name = $root\nRETURN [n IN nodes(p) | n.name] AS evidence_path`,
+  remember: `MATCH (c:Case)-[:BLAMES]->(s:Service)\nRETURN c.incident_id, s.name AS blamed_service, c.confidence, c.human_verified\nORDER BY c.ts DESC LIMIT 10`,
+  report: `MATCH (r:Run {incident_id:'${iid}'})-[:HAS_STEP]->(t:TraceStep)\nRETURN r.run_id, r.verdict_service, t.idx, t.node, t.message ORDER BY t.idx`,
 });
 
 function buildPlaybackSteps(run) {
@@ -330,39 +368,28 @@ function buildPlaybackSteps(run) {
     } else if (s.node === "localize") {
       s.apply = () => {
         const cands = (run.candidates || []).map((c) => c.service);
-        if (!cands.length) return;
+        const alerting = new Set(((state.detail && state.detail.alerts) || []).map((a) => a.service));
         state.cy.nodes().addClass("dim").removeClass("cand");
+        alerting.forEach((n) => { const el = state.cy.getElementById(n); if (el.length) el.removeClass("dim"); });
         cands.forEach((n) => { const el = state.cy.getElementById(n); if (el.length) el.removeClass("dim").addClass("cand"); });
       };
     } else if (s.node === "correlate") {
       s.apply = () => {
         const hyps = run.hypotheses || [];
+        const alerting = new Set(((state.detail && state.detail.alerts) || []).map((a) => a.service));
         state.cy.nodes().removeClass("cand").addClass("dim");
+        alerting.forEach((n) => { const el = state.cy.getElementById(n); if (el.length) el.removeClass("dim"); });
         hyps.slice(0, 6).forEach((h) => {
           const el = state.cy.getElementById(h.service);
           if (el.length) el.removeClass("dim").addClass("cand");
         });
       };
     } else if (s.node === "verify") {
-      s.apply = () => {
-        const path = (run.verdict && run.verdict.evidence_path) || [];
-        resetCyVisual();
-        applyAlertHighlights();
-        state.cy.edges().addClass("dim");
-        state.cy.nodes().addClass("dim");
-        path.forEach((n, i) => {
-          const el = state.cy.getElementById(n);
-          if (el.length) el.removeClass("dim").addClass(i === path.length - 1 ? "root" : "path");
-          if (i < path.length - 1) {
-            const e = state.cy.getElementById(`${n}->${path[i + 1]}`);
-            if (e.length) e.removeClass("dim").addClass("pathEdge");
-          }
-        });
-      };
+      s.apply = () => { applyVerifyHighlights(run); };
     } else if (s.node === "remember") {
-      s.apply = () => { flashMemoryChip(); };
+      s.apply = () => { applyVerifyHighlights(run); flashMemoryChip(); };
     } else if (s.node === "report") {
-      s.apply = () => {};
+      s.apply = () => { applyVerifyHighlights(run); };
     }
   });
   void byNode; void iid;
@@ -382,6 +409,8 @@ function showPhase(step, idx, total) {
   $("phaseMsg").textContent = `[${idx + 1}/${total}] ${step.node}: ${step.message}`;
   $("playLabel").textContent = `${step.node} \u00B7 step ${idx + 1}/${total}`;
   $("playLabel").classList.add("live");
+  const q = (PHASE_CYPHER(state.current || "") || {})[step.node];
+  if (q) $("cypherBox").textContent = q;
 }
 
 function playStepAt(idx) {
@@ -391,7 +420,8 @@ function playStepAt(idx) {
   const step = p.steps[idx];
   try { step.apply(); } catch (e) { console.warn(e); }
   showPhase(step, idx, p.steps.length);
-  if (step.node === "verify") renderVerdict(state.run);
+  if (["verify", "remember", "report"].includes(step.node)) renderVerdict(state.run);
+  else renderVerdict(null);
 }
 
 function play() {
@@ -440,12 +470,11 @@ async function runAgent() {
     state.run = run;
     state.world.counts = run.counts;
     renderStatChips();
-    if (state.world.counts.cases >= 0) $("statChips").innerHTML = $("statChips").innerHTML; // refresh done above
     state.playback.steps = buildPlaybackSteps(run);
     state.playback.idx = -1;
     $("pmInline")?.classList.add("hidden");
+    renderVerdict(null); // reveal at the verify step during playback
     play();
-    renderVerdict(run);
     toast(`Run ${run.run_id} complete in ${run.elapsed_s.toFixed(2)}s \u2014 audit trail written to the store`, "ok");
   } catch (e) {
     $("phaseMsg").textContent = "";
