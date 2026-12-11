@@ -24,9 +24,9 @@ def test_remember_node_wrote_a_case(agent, db):
 
 
 def test_memory_boosts_precedent_service(db, agent):
-    """Seed memory with a case blaming the same service as INC-0002's ground truth,
+    """Seed memory with a verified case blaming the same service as INC-0002's ground truth,
     then solve INC-0002: the reasoning must cite the precedent (the
-    'memory makes the agent better' mechanism), deterministically."""
+    'trusted memory makes the agent better' mechanism), deterministically."""
     db.clear_memory()
     target = db.get_incident("INC-0002")["ground_truth"]["root_cause_service"]
     db.remember_case(
@@ -41,6 +41,9 @@ def test_memory_boosts_precedent_service(db, agent):
         onset_ts="2025-09-10T00:00:00Z",
         brain="heuristic",
     )
+    # Only human-verified memory influences scoring (prevents unverified self-diagnoses
+    # from poisoning later incidents).
+    db.record_feedback("INC-SEED", confirmed=True, note="verified seed case")
     state = agent.run("INC-0002")
     assert state["result"]["root_cause_service"] == target
     assert "Memory precedent" in state["result"]["reasoning"]
