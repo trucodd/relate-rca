@@ -122,13 +122,15 @@ def build_tools(db: RelateGraph, incident_id: str, onset_ts: str) -> list[BaseTo
     def recall_past_incidents(service_name: str = "", change_type: str = "") -> str:
         """Search YOUR OWN MEMORY of previously solved incidents (stored as Case
         nodes in this same graph). Pass a service name and/or a change type;
-        returns the past cases you blamed, with change ids and confidence.
-        A service you blamed before deserves extra suspicion."""
+        returns past human-verified cases you blamed, with change ids and confidence.
+        A service you blamed before deserves extra suspicion when the current
+        incident shows matching evidence."""
         cases = db.recall_cases(
             service=(service_name or "").strip() or None,
             change_type=(change_type or "").strip() or None,
             exclude_incident=incident_id,
             limit=5,
+            verified_only=True,
         )
         return json.dumps({"cases": cases, "total_cases_in_memory": db.case_count()})
 

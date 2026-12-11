@@ -1,4 +1,4 @@
-"""Deterministic heuristic brain.
+﻿"""Deterministic heuristic brain.
 
 It runs the *same steps* as the LLM brain, just without language models:
 
@@ -107,20 +107,20 @@ def heuristic_verify(
     augmented = list(hypotheses)
     seen_services = {h["service"] for h in augmented}
 
-    # Include downstream candidates that have ERROR logs or verified Case memory even without a recent deploy
+    # Include downstream candidates that have ERROR logs in THIS incident (latent
+    # regression). Do NOT inject candidates just because a past verified case exists
+    # for the service: that causes cross-incident memory to fabricate hypotheses and
+    # override the graph-walk signal.
     for cand in heuristic_localize(db, triage):
         svc = cand["service"]
         if svc in seen_services:
             continue
-        has_verified_precedent = bool(
-            db.recall_cases(service=svc, exclude_incident=incident_id, limit=1, verified_only=True)
-        )
-        if db.error_log_count(incident_id, svc) > 0 or has_verified_precedent:
+        if db.error_log_count(incident_id, svc) > 0:
             augmented.append({
                 "service": svc,
                 "change_id": "",
                 "change_type": "latent_regression",
-                "description": "no recent deploy in window; recurring or latent failure signature",
+                "description": "no recent deploy in window; error logs present during incident window",
                 "ts": "",
                 "plausibility": 0.25,
             })
@@ -130,7 +130,8 @@ def heuristic_verify(
     best_precedents: list[dict] = []
     for h in augmented:
         score = h["plausibility"]
-        err_bonus = min(db.error_log_count(incident_id, h["service"]), 3) * 0.15
+        err_count = db.error_log_count(incident_id, h["service"])
+        err_bonus = min(err_count, 3) * 0.15
         score += err_bonus
         if h["service"] == primary and primary in loud:
             score -= 0.6  # the loudest service is usually a victim, not the cause
@@ -139,11 +140,21 @@ def heuristic_verify(
         # ---- memory: precedent bonus from trusted (human-verified) cases ---- #
         # Only human-verified cases influence scoring. This prevents unverified /
         # wrong agent self-diagnoses from poisoning later incidents (warm >= cold).
-        precedents = db.recall_cases(
-            service=h["service"], exclude_incident=incident_id, limit=3, verified_only=True
-        )
-        trust = sum(0.6 for _ in precedents)
-        score += min(trust, 1.2)
+        # Guard against cross-incident contamination: only let memory reinforce a
+        # hypothesis that already has current-incident evidence (a deploy in the
+        # window, or error logs, or the service is itself the loud/primary symptom).
+        # Memory should tilt close calls, not override the graph walk.
+        has_current_evidence = bool(h.get("change_id")) or err_count > 0 or h["service"] in loud
+        precedents: list[dict] = []
+        if has_current_evidence:
+            precedents = db.recall_cases(
+                service=h["service"], exclude_incident=incident_id, limit=3, verified_only=True
+            )
+            # Prefer precedents whose change type matches the current hypothesis.
+            matching = [p for p in precedents if p.get("change_type") == h.get("change_type")]
+            support = matching if matching else precedents
+            trust = sum(0.2 for _ in support)
+            score += min(trust, 0.4)
         if score > best_score:
             best, best_score = h, score
             best_precedents = precedents
@@ -178,8 +189,8 @@ def heuristic_verify(
     if best_precedents:
         ids = ", ".join(p["incident_id"] for p in best_precedents[:2])
         memory_note = (
-            f" Memory precedent: case(s) {ids} previously blamed this same service, "
-            f"so recall_past_incidents raised its score."
+            f" Memory precedent: verified case(s) {ids} previously blamed this same service "
+            f"and had matching current-incident evidence, so recall modestly raised its score."
         )
     return RCAResult(
         root_cause_service=best["service"],

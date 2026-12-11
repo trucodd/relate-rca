@@ -268,7 +268,7 @@ class RCAAgent:
         if self.write_memory and result.get("root_cause_service"):
             case = self.db.remember_case(result, state["incident_id"], state["onset_ts"], self.brain)
         precedents = self.db.recall_cases(
-            service=result.get("root_cause_service"), exclude_incident=state["incident_id"], limit=3
+            service=result.get("root_cause_service"), exclude_incident=state["incident_id"], limit=3, verified_only=True
         )
         total = self.db.case_count()
         if not self.write_memory:

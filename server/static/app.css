@@ -196,9 +196,11 @@ main { flex: 1; min-height: 0; display: flex; }
   padding: 10px 16px 12px; border-top: 1px solid var(--border-soft);
   background: rgba(13, 18, 32, .8);
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   flex-wrap: wrap;
 }
-.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 0 1 auto; }
 .stat-chip {
   background: var(--panel-solid); border: 1px solid var(--border-soft); border-radius: 10px;
   padding: 5px 12px; min-width: 74px; text-align: center;
@@ -207,7 +209,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .stat-chip span { color: var(--dim); font-size: 10.5px; }
 .stat-chip.memory { border-color: rgba(52, 211, 153, .55); }
 .stat-chip.memory b { color: var(--green); }
-.playback { display: flex; align-items: center; gap: 6px; }
+.playback { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; }
 .playback button {
   background: var(--panel-solid); border: 1px solid var(--border); color: var(--text);
   width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 13px;
@@ -215,12 +217,13 @@ main { flex: 1; min-height: 0; display: flex; }
 .playback button:hover { border-color: var(--cyan); color: var(--cyan); }
 .play-label { color: var(--faint); font-size: 11px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cypher {
-  flex: 1 1 260px; min-width: 0; background: var(--panel-solid); border: 1px solid var(--border-soft); border-radius: 10px;
+  flex: 1 1 220px; min-width: 0; max-width: 100%; box-sizing: border-box;
+  background: var(--panel-solid); border: 1px solid var(--border-soft); border-radius: 10px;
   color: var(--cyan); font-family: "JetBrains Mono", monospace; font-size: 11.5px;
-  display: flex; align-items: center; padding: 8px 12px; overflow: hidden; white-space: nowrap;
+  display: block; padding: 8px 12px; overflow: hidden; white-space: nowrap;
   text-overflow: ellipsis; line-height: 1.4;
 }
-.spark { align-self: center; color: var(--purple); font-size: 18px; }
+.spark { align-self: center; color: var(--purple); font-size: 18px; flex: 0 0 auto; }
 
 /* ---------- ingest tab ---------- */
 #payloadBox, #importBox, #cypherInput {
