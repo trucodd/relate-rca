@@ -374,7 +374,14 @@ def create_app() -> FastAPI:
                 def predict(iid: str) -> Prediction:
                     state = phase_agent.run(iid)
                     st["phase"] = f"{name}: {iid}"
-                    return _prediction_from_state(iid, state)
+                    pred = _prediction_from_state(iid, state)
+                    # Simulate human-in-the-loop: confirm correct cases into trusted memory;
+                    # leave wrong cases unverified so they cannot poison later incidents.
+                    if write_memory:
+                        gt = db.get_incident(iid)["ground_truth"]
+                        if pred.predicted_service == gt["root_cause_service"]:
+                            db.record_feedback(iid, confirmed=True, note="auto-verified (eval correct)")
+                    return pred
 
                 summary = evaluate_predictor(
                     f"graph-agent({tag}, {tag_suffix})", predict,

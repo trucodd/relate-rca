@@ -60,7 +60,8 @@ def evaluate_predictor(
 
 def run_agent_eval(agent, incident_ids: list[str], db: RelateGraph, quiet: bool = False) -> EvalSummary:
     """agent: RCAAgent (LLM or heuristic brain). Memory-warm: cases accumulate
-    across incidents while the eval runs - that is the designed behaviour."""
+    across incidents while the eval runs. Correct diagnoses are auto-verified so
+    only trusted memory is reused (mirrors the human confirm/override loop)."""
 
     def predict(iid: str) -> Prediction:
         state = agent.run(iid)
@@ -73,6 +74,12 @@ def run_agent_eval(agent, incident_ids: list[str], db: RelateGraph, quiet: bool 
         )
         pred.tool_calls = state.get("tool_calls", 0)
         pred.steps = state.get("steps", 0)
+        # Simulate human-in-the-loop: confirm correct cases into trusted memory;
+        # leave wrong cases unverified so they cannot poison later incidents.
+        if getattr(agent, "write_memory", False):
+            gt = db.get_incident(iid)["ground_truth"]
+            if pred.predicted_service == gt["root_cause_service"]:
+                db.record_feedback(iid, confirmed=True, note="auto-verified (eval correct)")
         return pred
 
     return evaluate_predictor(f"graph-agent({agent.brain})", predict, incident_ids, db, quiet)

@@ -19,6 +19,7 @@ const state = {
 /* ---------------- helpers ---------------- */
 async function api(path, opts = {}) {
   const res = await fetch(path, {
+    cache: "no-store",
     headers: { "Content-Type": "application/json" },
     ...opts,
   });

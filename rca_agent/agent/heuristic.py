@@ -107,12 +107,15 @@ def heuristic_verify(
     augmented = list(hypotheses)
     seen_services = {h["service"] for h in augmented}
 
-    # Include downstream candidates that have ERROR logs or Case memory even without a recent deploy
+    # Include downstream candidates that have ERROR logs or verified Case memory even without a recent deploy
     for cand in heuristic_localize(db, triage):
         svc = cand["service"]
         if svc in seen_services:
             continue
-        if db.error_log_count(incident_id, svc) > 0 or db.recall_cases(service=svc, exclude_incident=incident_id, limit=1):
+        has_verified_precedent = bool(
+            db.recall_cases(service=svc, exclude_incident=incident_id, limit=1, verified_only=True)
+        )
+        if db.error_log_count(incident_id, svc) > 0 or has_verified_precedent:
             augmented.append({
                 "service": svc,
                 "change_id": "",
@@ -133,20 +136,13 @@ def heuristic_verify(
             score -= 0.6  # the loudest service is usually a victim, not the cause
         if (db.get_service(h["service"]) or {}).get("kind") == "external" and h["service"] not in loud:
             score += 0.5  # quiet shared infra that several victims hit: prime suspect
-        # ---- memory: precedent bonus from the agent's own past cases ---- #
-        # Human-verified cases (Confirm/Override -> confidence 0.99) carry full
-        # weight. Agent-written cases are a moderate nudge (not blind trust), so
-        # memory helps on repeats without letting one bad early diagnosis dominate.
-        precedents = db.recall_cases(service=h["service"], exclude_incident=incident_id, limit=3)
-        trust = 0.0
-        for pr in precedents:
-            conf = float(pr.get("confidence") or 0.0)
-            if conf >= 0.9:
-                trust += 0.6   # human-verified / very high confidence
-            elif conf >= 0.5:
-                trust += 0.35  # agent case with plausible confidence
-            else:
-                trust += 0.1   # low-confidence case: minimal influence
+        # ---- memory: precedent bonus from trusted (human-verified) cases ---- #
+        # Only human-verified cases influence scoring. This prevents unverified /
+        # wrong agent self-diagnoses from poisoning later incidents (warm >= cold).
+        precedents = db.recall_cases(
+            service=h["service"], exclude_incident=incident_id, limit=3, verified_only=True
+        )
+        trust = sum(0.6 for _ in precedents)
         score += min(trust, 1.2)
         if score > best_score:
             best, best_score = h, score

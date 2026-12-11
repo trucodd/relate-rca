@@ -356,6 +356,7 @@ class RelateGraph:
         change_type: Optional[str] = None,
         exclude_incident: Optional[str] = None,
         limit: int = 5,
+        verified_only: bool = False,
     ) -> list[dict]:
         cypher = "MATCH (c:Case) WHERE 1 = 1"
         params: dict = {"lim": int(limit)}
@@ -368,10 +369,13 @@ class RelateGraph:
         if exclude_incident:
             cypher += " AND c.incident_id <> $cur"
             params["cur"] = exclude_incident
+        if verified_only:
+            cypher += " AND coalesce(c.human_verified, false) = true"
         cypher += (
             " RETURN c.incident_id AS incident_id, c.root_cause_service AS root_cause_service, "
             "c.change_id AS change_id, c.change_type AS change_type, c.confidence AS confidence, "
-            "c.evidence_path AS evidence_path, c.ts AS ts "
+            "c.evidence_path AS evidence_path, c.ts AS ts, "
+            "coalesce(c.human_verified, false) AS human_verified "
             "ORDER BY c.confidence DESC, c.incident_id ASC LIMIT $lim"
         )
         return list(self._db.execute(cypher, params))
