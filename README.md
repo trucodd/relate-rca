@@ -252,6 +252,61 @@ What each input becomes:
 
 Notes: `--fresh` rebuilds the output file from scratch; without it, re-runs MERGE into the existing store (idempotent — deploys dedupe on change id). Non-git directories are skipped with a warning. The sample trace is a synthetic sample; only service names/topology come from the upstream repo. The old footgun (`--repo . --out data/real_repo.rl` from inside relate-rca) is refused with a clear error.
 
+## Use with real data (wire it to your systems)
+
+This project is demoed with committed stores, but the same paths accept real inputs.
+
+### 1) Build a graph from a real repo + OTLP trace (CLI)
+
+```bash
+# ingest your repo (git history + compose topology)
+relate-rca ingest --repo /path/to/repo --store data/my_system.rl --fresh
+
+# include a real OTLP trace export and pin incident onset to the deploy window
+relate-rca ingest --repo /path/to/repo \
+  --compose /path/to/docker-compose.yml \
+  --otel /path/to/trace.json \
+  --incident-ts 2026-12-12T10:00:00Z \
+  --store data/my_system.rl --fresh
+
+# then run RCA
+relate-rca solve OTEL-0001 --store data/my_system.rl
+```
+
+### 2) Send real alert webhooks (PagerDuty / Datadog / generic)
+
+Start the server, then POST a real webhook payload:
+
+```bash
+curl -X POST "http://localhost:3000/api/ingest/webhook?source=pagerduty&auto_diagnose=true" \
+  -H "Content-Type: application/json" \
+  -d '{"payload": { /* your PagerDuty v2 webhook payload */ }}'
+```
+
+Supported `source` values: `auto`, `pagerduty`, `datadog`, `generic` (storm+deploy).  
+You can also use the UI **Ingest** tab to paste/simulate payloads.
+
+### 3) Import engineering artifacts via API
+
+```bash
+# OTLP trace / compose / GitHub commits
+curl -X POST "http://localhost:3000/api/import/otel?auto_diagnose=true" \
+  -H "Content-Type: application/json" \
+  -d '{"payload": { /* OTLP JSON */ }}'
+```
+
+Import kinds: `otel`, `compose`, `github`.
+
+### 4) Let your editor/agent query the graph (MCP)
+
+Point Claude Code/Cursor at the same store:
+
+```bash
+relate-rca mcp --store data/my_system.rl
+```
+
+This exposes `diagnose_incident`, `get_blast_radius`, `recall_past_cases`, and `query_graph_cypher` over stdio MCP.
+
 ## Evaluation
 
 The synthetic world includes ground-truth incidents so accuracy is measurable, not vibes.
