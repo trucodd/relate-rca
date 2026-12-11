@@ -54,15 +54,45 @@ _init_error: str | None = None
 
 
 def compute_positions(services: list[str], edges: list[tuple[str, str]]) -> dict:
-    """Deterministic layout, same seed/k as the neon hero PNG so the console
-    matches the docs imagery."""
+    """Deterministic layout for the console graph.
+
+    Uses a spring layout then applies a small spacing pass so service labels
+    don't overlap in the preset Cytoscape view.
+    """
     G = nx.DiGraph()
     G.add_nodes_from(services)
     G.add_edges_from(edges)
-    pos0 = nx.spring_layout(G, seed=11, k=2.2 / max(1, len(services)) ** 0.5, iterations=300)
+    if not services:
+        return {}
+    if len(services) == 1:
+        return {services[0]: {"x": 0.5, "y": 0.5}}
+    k = 2.8 / max(1, len(services)) ** 0.5
+    pos0 = nx.spring_layout(G, seed=11, k=k, iterations=400)
+
+    # Light repulsion pass to reduce label collisions.
+    names = list(pos0.keys())
+    for _ in range(120):
+        moved = False
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                a, b = names[i], names[j]
+                ax, ay = pos0[a]
+                bx, by = pos0[b]
+                dx, dy = ax - bx, ay - by
+                dist = (dx * dx + dy * dy) ** 0.5 or 1e-9
+                min_dist = 0.24
+                if dist < min_dist:
+                    push = (min_dist - dist) / 2
+                    ux, uy = dx / dist, dy / dist
+                    pos0[a] = (ax + ux * push, ay + uy * push)
+                    pos0[b] = (bx - ux * push, by - uy * push)
+                    moved = True
+        if not moved:
+            break
+
     xs = [p[0] for p in pos0.values()]
     ys = [p[1] for p in pos0.values()]
-    X0, X1, Y0, Y1 = 0.04, 0.96, 0.06, 0.94
+    X0, X1, Y0, Y1 = 0.06, 0.94, 0.08, 0.92
     span_x = (max(xs) - min(xs)) or 1e-9
     span_y = (max(ys) - min(ys)) or 1e-9
     return {
@@ -357,60 +387,89 @@ def create_app() -> FastAPI:
         global _eval_running
         st = _eval_jobs[job_id]
         try:
-            # only incidents with stored ground truth are scoreable; live
-            # webhook incidents (source != None) have none by design
+            # Score incidents with baked-in ground truth OR a human-verified Case.
             rows = db._db.execute(
-                "MATCH (i:Incident) WHERE i.root_cause_service IS NOT NULL "
-                "RETURN i.incident_id AS incident_id ORDER BY i.incident_id"
+                "MATCH (i:Incident) "
+                "OPTIONAL MATCH (c:Case {incident_id: i.incident_id}) "
+                "WITH i, c "
+                "WHERE i.root_cause_service IS NOT NULL "
+                "   OR coalesce(c.human_verified, false) = true "
+                "RETURN DISTINCT i.incident_id AS incident_id ORDER BY i.incident_id"
             )
             incident_ids = [dict(r)["incident_id"] for r in rows]
-            tag = "heuristic" if chat_model is None else settings.llm_provider
+            if not incident_ids:
+                st.update({
+                    "status": "done",
+                    "phase": "no-ground-truth",
+                    "message": "No ground-truth incidents yet — confirm verdicts or import a benchmark",
+                    "summaries": [],
+                })
+                return
 
-            async def run_phase(name: str, write_memory: bool, tag_suffix: str):
-                st["phase"] = f"{name}: clearing memory"
-                db.clear_memory()
-                phase_agent = make_rca_agent(chat_model, db, write_memory=write_memory)
+            # Snapshot ground truth before phases clear memory (verified cases may be the source).
+            gt_map = {iid: (db.get_incident(iid).get("ground_truth") or {}) for iid in incident_ids}
+            _real_get_incident = db.get_incident
 
-                def predict(iid: str) -> Prediction:
-                    state = phase_agent.run(iid)
-                    st["phase"] = f"{name}: {iid}"
-                    pred = _prediction_from_state(iid, state)
-                    # Simulate human-in-the-loop: confirm correct cases into trusted memory;
-                    # leave wrong cases unverified so they cannot poison later incidents.
-                    if write_memory:
-                        gt = db.get_incident(iid)["ground_truth"]
-                        if pred.predicted_service == gt["root_cause_service"]:
-                            db.record_feedback(iid, confirmed=True, note="auto-verified (eval correct)")
-                    return pred
+            def _get_incident_with_snapshot(iid: str) -> dict:
+                inc = _real_get_incident(iid)
+                gt = inc.get("ground_truth") or {}
+                if not gt.get("root_cause_service") and gt_map.get(iid, {}).get("root_cause_service"):
+                    snap = gt_map[iid]
+                    inc["ground_truth"] = snap
+                    inc["propagation"] = snap.get("propagation_path", [])
+                return inc
 
-                summary = evaluate_predictor(
-                    f"graph-agent({tag}, {tag_suffix})", predict,
-                    incident_ids, db, quiet=True)
-                save_summary(summary, settings.data_dir, f"agent_{tag}_{tag_suffix}")
-                return summary
+            db.get_incident = _get_incident_with_snapshot  # type: ignore[assignment]
+            try:
+                tag = "heuristic" if chat_model is None else settings.llm_provider
 
-            s_cold = await run_phase("memory-cold", False, "cold")
-            await asyncio.sleep(0)
-            s_warm = await run_phase("memory-warm", True, "warm")
-            await asyncio.sleep(0)
+                async def run_phase(name: str, write_memory: bool, tag_suffix: str):
+                    st["phase"] = f"{name}: clearing memory"
+                    db.clear_memory()
+                    phase_agent = make_rca_agent(chat_model, db, write_memory=write_memory)
 
-            st["phase"] = "naive-rag baseline"
-            from rca_agent.baseline.naive_rag import NaiveRAG
-            rag = NaiveRAG(db)
+                    def predict(iid: str) -> Prediction:
+                        state = phase_agent.run(iid)
+                        st["phase"] = f"{name}: {iid}"
+                        pred = _prediction_from_state(iid, state)
+                        # Simulate human-in-the-loop: confirm correct cases into trusted memory;
+                        # leave wrong cases unverified so they cannot poison later incidents.
+                        if write_memory:
+                            gt = db.get_incident(iid)["ground_truth"]
+                            if pred.predicted_service == gt.get("root_cause_service"):
+                                db.record_feedback(iid, confirmed=True, note="auto-verified (eval correct)")
+                        return pred
 
-            def predict_rag(iid: str) -> Prediction:
-                st["phase"] = f"naive-rag: {iid}"
-                return rag.predict(iid)
+                    summary = evaluate_predictor(
+                        f"graph-agent({tag}, {tag_suffix})", predict,
+                        incident_ids, db, quiet=True)
+                    save_summary(summary, settings.data_dir, f"agent_{tag}_{tag_suffix}")
+                    return summary
 
-            s_rag = evaluate_predictor("naive-rag", predict_rag, incident_ids, db, quiet=True)
-            save_summary(s_rag, settings.data_dir, "naive_rag")
+                s_cold = await run_phase("memory-cold", False, "cold")
+                await asyncio.sleep(0)
+                s_warm = await run_phase("memory-warm", True, "warm")
+                await asyncio.sleep(0)
 
-            st.update({
-                "status": "done",
-                "phase": "complete",
-                "summaries": [s_cold.model_dump(), s_warm.model_dump(),
-                              s_rag.model_dump()],
-            })
+                st["phase"] = "naive-rag baseline"
+                from rca_agent.baseline.naive_rag import NaiveRAG
+                rag = NaiveRAG(db)
+
+                def predict_rag(iid: str) -> Prediction:
+                    st["phase"] = f"naive-rag: {iid}"
+                    return rag.predict(iid)
+
+                s_rag = evaluate_predictor("naive-rag", predict_rag, incident_ids, db, quiet=True)
+                save_summary(s_rag, settings.data_dir, "naive_rag")
+
+                st.update({
+                    "status": "done",
+                    "phase": "complete",
+                    "summaries": [s_cold.model_dump(), s_warm.model_dump(),
+                                  s_rag.model_dump()],
+                })
+            finally:
+                db.get_incident = _real_get_incident  # type: ignore[assignment]
         except Exception as exc:  # surface any failure to the UI
             st.update({"status": "error", "phase": "failed",
                        "error": f"{type(exc).__name__}: {exc}"})

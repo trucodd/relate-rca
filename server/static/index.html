@@ -190,7 +190,7 @@
           <tbody id="evalBody"></tbody>
         </table>
         <div id="evalBars" class="eval-bars"></div>
-        <div class="hidden">
+        <div id="evalRowsWrap" class="hidden">
           <h3 class="mt">Per-incident detail — memory-warm run</h3>
           <table class="eval-table" id="evalRowsTable">
             <thead><tr><th>incident</th><th>predicted</th><th>ground truth</th><th>change</th><th>OK</th></tr></thead>
@@ -211,7 +211,7 @@
           <button class="btn fmt" data-q="MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20">Root Causes</button>
           <button class="btn fmt" data-q="MATCH (c:Case)-[:BLAMES]->(s:Service) RETURN c.incident_id AS incident, s.name AS blamed, c.confidence AS conf, c.human_verified AS verified ORDER BY c.ts DESC LIMIT 20">Case Memory</button>
           <button class="btn fmt" data-q="MATCH (t:TraceStep)-[:STEP_IN]->(r:Run) RETURN r.run_id AS run, t.idx AS step, t.node AS phase, t.message AS message ORDER BY r.ts DESC, t.idx LIMIT 25">Audit Trace</button>
-          <button class="btn fmt" data-q="MATCH (root:Service {name:'payments-svc'})<-[:CALLS*1..3]-(impacted:Service) RETURN DISTINCT impacted.name AS service, impacted.tier AS tier ORDER BY impacted.name;">Blast Radius (payments-svc)</button>
+          <button class="btn fmt" id="blastPresetBtn" data-q="MATCH (root:Service {name:'payments-svc'})<-[:CALLS*1..3]-(impacted:Service) RETURN DISTINCT impacted.name AS service, impacted.tier AS tier ORDER BY impacted.name;">Blast Radius (selected service)</button>
           <button class="btn fmt" data-q="MATCH (d:Deploy)-[:SHIPPED]->(s:Service) RETURN d.change_id AS id, s.name AS service, d.change_type AS type, d.description AS desc, d.ts AS ts ORDER BY d.ts DESC LIMIT 20">Recent Deploys</button>
         </div>
         <div class="cypher-input-wrap">

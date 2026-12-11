@@ -74,6 +74,10 @@ main { flex: 1; min-height: 0; display: flex; background: var(--bg); }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 18px 22px; overflow: auto; flex: 1; }
 .cols .narrow { max-width: 360px; }
 .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* ingest tab: let the whole tab scroll so result cards don't clip above the list */
+#tab-ingest.active { overflow: auto; }
+#tab-ingest .cols { flex: 0 0 auto; overflow: visible; }
+#tab-ingest > .panel.wide { flex: 0 0 auto; margin-bottom: 84px; }
 
 .panel {
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
@@ -407,6 +411,8 @@ main { flex: 1; min-height: 0; display: flex; background: var(--bg); }
 }
 .cy-row .cy-val { color: #dfe7f3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cy-row .cy-dim { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cy-row.cy-head { background: transparent; border: none; padding: 6px 18px; min-height: 0; }
+.cy-row.cy-head span { color: #8fb4ff; font: 700 12px "Inter", sans-serif; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #cypherTable { display: none; }
 
 /* ---------- toast ---------- */

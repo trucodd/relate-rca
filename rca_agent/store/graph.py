@@ -194,6 +194,25 @@ class RelateGraph:
             "change_type": row.pop("root_change_type"),
             "propagation_path": row.pop("propagation_path") or [],
         }
+        # Live/webhook incidents may have no baked-in ground truth; fall back to a
+        # human-verified Case so eval/feedback can treat it as ground truth.
+        if not row["ground_truth"].get("root_cause_service"):
+            case = self._db.execute(
+                "MATCH (c:Case {incident_id: $iid}) "
+                "WHERE coalesce(c.human_verified, false) = true "
+                "RETURN c.root_cause_service AS root_cause_service, c.change_id AS change_id, "
+                "c.change_type AS change_type, c.evidence_path AS evidence_path "
+                "LIMIT 1",
+                {"iid": incident_id},
+            ).fetchone()
+            if case:
+                cd = dict(case)
+                row["ground_truth"] = {
+                    "root_cause_service": cd.get("root_cause_service"),
+                    "change_id": cd.get("change_id"),
+                    "change_type": cd.get("change_type"),
+                    "propagation_path": cd.get("evidence_path") or [],
+                }
         row["propagation"] = row["ground_truth"]["propagation_path"]
         return row
 

@@ -1,4 +1,4 @@
-/* relate-rca live console — vanilla JS, no build step.
+/* relate-rca live console â€” vanilla JS, no build step.
    Everything talks to the FastAPI same-origin APIs which wrap the embedded
    Relate store (data/incident_world.rl). */
 "use strict";
@@ -73,7 +73,7 @@ function renderStatChips() {
     chip(c.incidents, "incidents") +
     chip(c.alerts, "alerts") +
     chip(c.log_lines, "logs") +
-    `<div class="stat-chip memory"><span>Memory: Active (${c.cases} cases${verifiedCount ? ` · ${verifiedCount} verified` : ""})</span></div>`;
+    `<div class="stat-chip memory"><span>Memory: Active (${c.cases} cases${verifiedCount ? ` Â· ${verifiedCount} verified` : ""})</span></div>`;
 }
 
 async function loadWorld() {
@@ -115,7 +115,9 @@ async function loadGraph() {
           label: "data(id)",
           color: "#94a3b8", "font-size": 10.5, "font-family": "Inter, sans-serif",
           "text-valign": "bottom", "text-margin-y": 7,
-          "text-background-color": "#0d121c", "text-background-opacity": 0.0,
+          "text-background-color": "#0d121c", "text-background-opacity": 0.72,
+          "text-background-padding": "2px",
+          "text-background-shape": "roundrectangle",
           underlayOpacity: 0,
         },
       },
@@ -190,8 +192,8 @@ async function loadIncidents() {
   state.incidents = data.incidents;
   const sel = $("incidentSelect");
   sel.innerHTML = state.incidents.map((i) => {
-    const live = i.source ? " · live" : "";
-    const mark = i.showcase ? " ★" : "";
+    const live = i.source ? " Â· live" : "";
+    const mark = i.showcase ? " â˜…" : "";
     const title = i.title || (i.showcase && !i.source ? "Paging Alert Storm" : "");
     return `<option value="${esc(i.incident_id)}">${esc(i.incident_id)}${mark}${title ? " " + esc(title) : ""}${live}</option>`;
   }).join("");
@@ -228,10 +230,10 @@ async function selectIncident(iid) {
   const gt = gtInfo.root_cause_service;
   $("incRoot").textContent = gt
     ? `${gt} via ${gtInfo.change_id || "?"} (${gtInfo.change_type || "unknown"})`
-    : "unknown — real-world mode";
+    : "unknown â€” real-world mode";
   renderVerdict(null);
   $("phaseMsg").textContent = live
-    ? "ingested live · agent verdict stored on :Run audit node"
+    ? "ingested live Â· agent verdict stored on :Run audit node"
     : "pick an incident, then run the agent";
   const latestRun = (state.detail.runs || [])[0];
   if (latestRun) {
@@ -248,6 +250,7 @@ async function selectIncident(iid) {
     };
     renderVerdict(state.run);
   }
+  refreshBlastPreset();
 }
 
 function renderVerdict(run) {
@@ -263,15 +266,16 @@ function renderVerdict(run) {
   const pmBtn = $("viewPostmortemBtn");
   if (pmBtn) pmBtn.classList.toggle("hidden", !(run && run.postmortem_md));
   const v = run.verdict;
+  refreshBlastPreset(v.root_cause_service || null);
   const gt = (state.detail.incident.ground_truth || {}).root_cause_service;
   const conf = Math.round((v.confidence || 0) * 100);
   let statusCls = "live";
   let statusTxt = "ground truth unknown (live incident)";
   if (gt) {
-    if (gt === v.root_cause_service) { statusCls = "ok"; statusTxt = "OK — matches ground truth"; }
-    else { statusCls = "bad"; statusTxt = `✗ ground truth says ${gt}`; }
+    if (gt === v.root_cause_service) { statusCls = "ok"; statusTxt = "OK â€” matches ground truth"; }
+    else { statusCls = "bad"; statusTxt = `âœ— ground truth says ${gt}`; }
   }
-  const elapsed = run.elapsed_s != null ? ` · completed in ${Number(run.elapsed_s).toFixed(2)}s` : "";
+  const elapsed = run.elapsed_s != null ? ` Â· completed in ${Number(run.elapsed_s).toFixed(2)}s` : "";
   const blast = (v.blast_radius || []).length
     ? `<div class="v-blast"><span class="v-blast-label">Blast Radius (${v.blast_radius.length} services):</span>${esc(v.blast_radius.join(", "))}</div>`
     : "";
@@ -293,7 +297,8 @@ function resetCyVisual() {
 }
 
 function applyAlertHighlights() {
-  const alerting = [...new Set((state.detail.alerts || []).map((a) => a.service))];
+  const alerts = (state.detail && state.detail.alerts) || [];
+  const alerting = [...new Set(alerts.map((a) => a.service))];
   alerting.forEach((n) => {
     const node = state.cy.getElementById(n);
     if (node.length) node.addClass("alerting");
@@ -374,7 +379,7 @@ function flashMemoryChip() {
 
 function showPhase(step, idx, total) {
   $("phaseMsg").textContent = `[${idx + 1}/${total}] ${step.node}: ${step.message}`;
-  $("playLabel").textContent = `${step.node} · step ${idx + 1}/${total}`;
+  $("playLabel").textContent = `${step.node} Â· step ${idx + 1}/${total}`;
   $("playLabel").classList.add("live");
 }
 
@@ -390,7 +395,7 @@ function playStepAt(idx) {
 
 function play() {
   const p = state.playback;
-  if (!p.steps.length) { toast("Run the agent first — there is no trace to play.", "err"); return; }
+  if (!p.steps.length) { toast("Run the agent first â€” there is no trace to play.", "err"); return; }
   if (p.playing) return;
   p.playing = true;
   if (p.idx >= p.steps.length - 1) p.idx = -1;
@@ -413,7 +418,7 @@ function stopPlayback() {
   pause();
   state.playback.idx = -1;
   state.playback.steps = [];
-  $("playLabel").textContent = "ready · 6-stage LangGraph";
+  $("playLabel").textContent = "ready Â· 6-stage LangGraph";
   $("playLabel").classList.remove("live");
 }
 
@@ -428,7 +433,7 @@ function stepForward() {
 async function runAgent() {
   const btn = $("runAgent");
   btn.disabled = true;
-  $("phaseMsg").textContent = "agent thinking... (triage → localize → correlate → verify → remember → report)";
+  $("phaseMsg").textContent = "agent thinking... (triage â†’ localize â†’ correlate â†’ verify â†’ remember â†’ report)";
   try {
     const run = await api(`/api/agent/run/${state.current}`, { method: "POST" });
     state.run = run;
@@ -440,7 +445,7 @@ async function runAgent() {
     $("pmInline")?.classList.add("hidden");
     play();
     renderVerdict(run);
-    toast(`Run ${run.run_id} complete in ${run.elapsed_s.toFixed(2)}s — audit trail written to the store`, "ok");
+    toast(`Run ${run.run_id} complete in ${run.elapsed_s.toFixed(2)}s â€” audit trail written to the store`, "ok");
   } catch (e) {
     $("phaseMsg").textContent = "";
     toast(`Agent run failed: ${e.message}`, "err");
@@ -460,29 +465,30 @@ async function openNodePanel(name) {
   await ensureCases();
   const svc = state.graph.services.find((s) => s.name === name);
   if (!svc) return;
+  refreshBlastPreset(name);
   $("npName").textContent = name;
   $("npKind").textContent = svc.kind;
   $("npTeam").textContent = svc.team;
   $("npTier").textContent = svc.tier;
   $("npSlo").textContent = `${svc.slo_p99_ms} ms`;
-  const alerts = (state.detail.alerts || []).filter((a) => a.service === name);
+  const alerts = ((state.detail && state.detail.alerts) || []).filter((a) => a.service === name);
   $("npAlerts").innerHTML = alerts.length
     ? alerts.slice(0, 6).map((a) =>
-        `<div class="np-item ${a.severity === "critical" ? "crit" : ""}"><span class="t">${esc(a.ts)} · ${esc(a.metric)} ${esc(a.value)}</span><br>${esc(a.message)}</div>`).join("")
+        `<div class="np-item ${a.severity === "critical" ? "crit" : ""}"><span class="t">${esc(a.ts)} Â· ${esc(a.metric)} ${esc(a.value)}</span><br>${esc(a.message)}</div>`).join("")
     : '<span class="muted small">none in this incident</span>';
-  const deploys = (state.detail.deploys || []).filter((d) => d.service === name);
+  const deploys = ((state.detail && state.detail.deploys) || []).filter((d) => d.service === name);
   $("npDeploys").innerHTML = deploys.length
     ? deploys.slice(0, 6).map((d) =>
-        `<div class="np-item"><span class="t">${esc(d.ts)} · ${esc(d.change_type)}</span><br><b>${esc(d.change_id)}</b> — ${esc(d.description)}</div>`).join("")
+        `<div class="np-item"><span class="t">${esc(d.ts)} Â· ${esc(d.change_type)}</span><br><b>${esc(d.change_id)}</b> â€” ${esc(d.description)}</div>`).join("")
     : '<span class="muted small">no deploys in the incident window</span>';
-  const logs = (state.detail.error_logs || []).filter((l) => l.service === name);
+  const logs = ((state.detail && state.detail.error_logs) || []).filter((l) => l.service === name);
   $("npLogs").innerHTML = logs.length
     ? logs.slice(0, 5).map((l) => `<div class="np-item err"><span class="t">${esc(l.ts)}</span><br>${esc(l.message)}</div>`).join("")
     : '<span class="muted small">no error lines</span>';
   const cases = state.cases.filter((c) => c.service === name);
   $("npCases").innerHTML = cases.length
     ? cases.slice(0, 6).map((c) =>
-        `<div class="np-item case"><b>${esc(c.incident_id)}</b> → blamed via ${esc(c.change_id || "N/A")} (conf ${Math.round((c.confidence || 0) * 100)}%)</div>`).join("")
+        `<div class="np-item case"><b>${esc(c.incident_id)}</b> â†’ blamed via ${esc(c.change_id || "N/A")} (conf ${Math.round((c.confidence || 0) * 100)}%)</div>`).join("")
     : '<span class="muted small">no memory cases blame this service</span>';
   $("nodePanel").classList.remove("hidden");
 }
@@ -516,11 +522,13 @@ async function sendWebhook() {
   let payload;
   try { payload = JSON.parse($("payloadBox").value); }
   catch (e) { toast(`Invalid JSON: ${e.message}`, "err"); return; }
-  await ingestCall("/api/ingest/webhook", { payload });
+  const auto = $("autoDiag")?.checked ? "true" : "false";
+  await ingestCall(`/api/ingest/webhook?auto_diagnose=${auto}`, { payload });
 }
 
 async function simulate(kind) {
-  await ingestCall(`/api/ingest/simulate/${kind}`, null, "POST");
+  const auto = $("autoDiag")?.checked ? "true" : "false";
+  await ingestCall(`/api/ingest/simulate/${kind}?auto_diagnose=${auto}`);
 }
 
 async function ingestCall(url, body) {
@@ -530,15 +538,18 @@ async function ingestCall(url, body) {
   try {
     const res = await api(url, { method: "POST", body: body ? JSON.stringify(body) : undefined });
     renderIngestResponse(res, (performance.now() - t0) / 1000);
-    // Refresh store/graph state first, but never let a secondary refresh
-    // failure hide the successful ingest or skip the ingested-incidents list.
+    // Refresh the ingested-incidents list immediately so the counter/list
+    // updates even if slower secondary refreshes fail or take long.
+    try { await refreshIngestedList(); }
+    catch (e) { console.warn("ingested list refresh failed after ingest", e); }
     try {
       state.world = await api("/api/world");
       renderStatChips();
     } catch (e) { console.warn("world refresh failed after ingest", e); }
     try { await loadIncidents(); }
     catch (e) { console.warn("incident list refresh failed after ingest", e); }
-    await refreshIngestedList();
+    // final sync (loadIncidents may have changed state)
+    try { await refreshIngestedList(); } catch {}
     toast(`Ingested ${res.incident_id} - ${res.verdict ? "agent verdict ready" : "stored"}`, "ok");
     return res;
   } catch (e) {
@@ -555,16 +566,16 @@ function renderIngestResponse(res, elapsed) {
   const secs = elapsed != null ? `${elapsed.toFixed(2)}s` : "";
   const diagnosed = !!(v && v.root_cause_service);
   const line1 = diagnosed
-    ? `${st} Created · Ingested ${esc(res.incident_id)} &amp; auto-diagnosed in ${secs}`
-    : `${st} Created · Ingested ${esc(res.incident_id)} (stored)`;
+    ? `${st} Created Â· Ingested ${esc(res.incident_id)} &amp; auto-diagnosed in ${secs}`
+    : `${st} Created Â· Ingested ${esc(res.incident_id)} (stored)`;
   const line2 = diagnosed
-    ? `Root Cause: ${esc(v.root_cause_service)} · Blast Radius: ${(v.blast_radius || []).length} upstream/downstream nodes`
-    : `${res.ingested.n_alerts} alert node(s) written · ${res.ingested.new_deploys.length} new deploy(s)`;
+    ? `Root Cause: ${esc(v.root_cause_service)} Â· Blast Radius: ${(v.blast_radius || []).length} upstream/downstream nodes`
+    : `${res.ingested.n_alerts} alert node(s) written Â· ${res.ingested.new_deploys.length} new deploy(s)`;
   $("ingestResult").innerHTML = `
     <div class="ingest-box">
       <div class="ingest-line1">${line1}</div>
       <div class="ingest-line2">${line2}</div>
-      <div class="ingest-dim">${esc(res.source_format)} · ${esc(res.severity)} · onset ${esc(res.onset_ts)}</div>
+      <div class="ingest-dim">${esc(res.source_format)} Â· ${esc(res.severity)} Â· onset ${esc(res.onset_ts)}</div>
       <div class="row-gap ing-actions">
         <button class="btn ghost small-btn" id="openInGraph">Open in Graph</button>
         <button class="btn ghost small-btn" id="openInTrace">View audit trail</button>
@@ -613,22 +624,24 @@ async function refreshTraceIncidents() {
   const withRuns = data.incidents.filter((i) => i.analyzed || i.source);
   $("traceIncidentSelect").innerHTML = withRuns.map((i) =>
     `<option value="${esc(i.incident_id)}">${esc(i.incident_id)}</option>`).join("")
-    || '<option>— no runs yet —</option>';
-  if (state.current) $("traceIncidentSelect").value = state.current;
+    || '<option value="">- no runs yet -</option>';
+  const pick = (state.current && withRuns.find((i) => i.incident_id === state.current))
+    ? state.current
+    : (withRuns[withRuns.length - 1] || withRuns[0] || {}).incident_id || "";
+  if (pick) $("traceIncidentSelect").value = pick;
   $("traceIncidentSelect").onchange = () => refreshTraceRuns();
-  refreshTraceRuns();
+  await refreshTraceRuns();
 }
-
 async function refreshTraceRuns() {
   const iid = $("traceIncidentSelect").value;
-  if (!iid || iid.startsWith("—")) return;
+  if (!iid || iid.startsWith("â€”")) return;
   const detail = await api(`/api/incident/${iid}`);
   const runs = detail.runs || [];
   $("runList").innerHTML = runs.length
     ? runs.map((r) => `
         <div class="list-item" data-run="${esc(r.run_id)}">
           <span class="id">${esc(r.run_id)}</span>
-          <span class="meta">${esc(r.brain)} · ${esc(r.trigger)} · conf ${Math.round((r.confidence || 0) * 100)}%</span>
+          <span class="meta">${esc(r.brain)} Â· ${esc(r.trigger)} Â· conf ${Math.round((r.confidence || 0) * 100)}%</span>
           <span class="badge ${r.verdict_service ? "live" : "low"}">${esc(r.verdict_service || "?")}</span>
         </div>`).join("")
     : '<span class="muted small">no audit runs for this incident yet</span>';
@@ -639,7 +652,7 @@ async function refreshTraceRuns() {
   if (runs.length) await showRun(runs[0].run_id);
   else {
     $("traceTitle").textContent = "Audit Runs";
-    $("traceTimeline").innerHTML = '<span class="muted">no runs — run the agent on the Graph tab</span>';
+    $("traceTimeline").innerHTML = '<span class="muted">no runs â€” run the agent on the Graph tab</span>';
     $("traceVerdict").textContent = "";
     $("tracePath").innerHTML = "";
     $("traceReasoning").textContent = "";
@@ -650,14 +663,14 @@ async function showRun(runId) {
   const data = await api(`/api/run/${runId}`);
   const run = data.run;
   $("traceTitle").textContent =
-    `Audit Run: ${run.run_id} (${run.incident_id || "?"}) · ${run.elapsed_s}s · ${(run.steps || []).length} TraceSteps written to Relate`;
+    `Audit Run: ${run.run_id} (${run.incident_id || "?"}) Â· ${run.elapsed_s}s Â· ${(run.steps || []).length} TraceSteps written to Relate`;
   $("traceVerdict").className = `verdict ${run.incident_id && run.verdict_service ? "live" : ""}`;
   $("traceVerdict").innerHTML =
-    `<b>${esc(run.run_id)}</b> · brain ${esc(run.brain)} · trigger ${esc(run.trigger)} · ${run.elapsed_s}s<br>` +
+    `<b>${esc(run.run_id)}</b> Â· brain ${esc(run.brain)} Â· trigger ${esc(run.trigger)} Â· ${run.elapsed_s}s<br>` +
     `verdict: <b>${esc(run.verdict_service || "?")}</b> via ${esc(run.verdict_change_id || "N/A")} (conf ${Math.round((run.confidence || 0) * 100)}%)`;
   const path = run.evidence_path || [];
   $("tracePath").innerHTML = path.map((n, i) =>
-    `<span class="path-chip${i === path.length - 1 ? " root" : ""}">${esc(n)}</span>${i < path.length - 1 ? '<span class="path-chip arrow">→</span>' : ""}`).join("");
+    `<span class="path-chip${i === path.length - 1 ? " root" : ""}">${esc(n)}</span>${i < path.length - 1 ? '<span class="path-chip arrow">â†’</span>' : ""}`).join("");
   $("traceReasoning").textContent = run.reasoning || "";
   const steps = run.steps || [];
   $("traceTimeline").innerHTML = steps.map((s, i) => `
@@ -687,14 +700,14 @@ async function runEval() {
       await new Promise((r) => setTimeout(r, 900));
       const s = await api(`/api/eval/status/${job_id}`);
       st.textContent = `${s.phase} (${s.status})`;
-      if (s.status !== "running") {
         if (s.status === "done") {
-          toast("Eval complete — memory rebuilt warm", "ok");
-          st.textContent = "eval complete · memory warm again";
-        } else {
-          toast(`Eval failed: ${s.error}`, "err");
-          st.textContent = `eval failed: ${s.error}`;
-        }
+          if (s.message) {
+            st.textContent = s.message;
+            toast(s.message, "err");
+          } else {
+            toast("Eval complete - memory rebuilt warm", "ok");
+            st.textContent = "eval complete - memory warm again";
+          }
         break;
       }
     }
@@ -716,13 +729,16 @@ async function loadEvalResults() {
   const { results } = await api("/api/eval/results");
   const body = $("evalBody");
   const bars = $("evalBars");
+  const rowsWrap = $("evalRowsWrap");
   if (!results.length) {
-    body.innerHTML = '<tr><td colspan="6" class="muted">no saved eval runs yet — click “Run full eval”</td></tr>';
+    body.innerHTML = '<tr><td colspan="6" class="muted">no saved eval runs yet - click "Run full eval"</td></tr>';
     bars.innerHTML = "";
     $("evalRowsBody").innerHTML = "";
+    if (rowsWrap) rowsWrap.classList.add("hidden");
     $("tkMain").textContent = "Run the eval to compare the graph agent against naive keyword RAG.";
     return;
   }
+  if (rowsWrap) rowsWrap.classList.remove("hidden");
   const kindOf = (file) => {
     const f = (file || "").toLowerCase();
     return f.includes("warm") ? "warm" : f.includes("cold") ? "cold" : "rag";
@@ -731,7 +747,7 @@ async function loadEvalResults() {
   results.sort((a, b) => (kindOrder[kindOf(a.file)] ?? 3) - (kindOrder[kindOf(b.file)] ?? 3));
   body.innerHTML = results.map(({ file, summary }) => {
     const kind = kindOf(file);
-    const name = kind === "warm" ? "Graph Agent (Memory Warm · Verified)"
+    const name = kind === "warm" ? "Graph Agent (Memory Warm Â· Verified)"
       : kind === "cold" ? "Graph Agent (Memory Cold)"
       : /rag|naive/.test(file.toLowerCase()) ? "Naive Keyword RAG (Baseline)"
       : esc(summary.predictor);
@@ -743,12 +759,12 @@ async function loadEvalResults() {
   }).join("");
   const colored = ["#22d3ee", "#8b5cf6", "#f85560"];
   bars.innerHTML = results.map(({ summary }, i) =>
-    bar(`${summary.predictor} · service acc`, summary.service_accuracy, colored[i % colored.length])).join("");
+    bar(`${summary.predictor} Â· service acc`, summary.service_accuracy, colored[i % colored.length])).join("");
   const warm = results.find((r) => r.file.includes("warm")) || results[0];
   $("evalRowsBody").innerHTML = (warm.summary.rows || []).map((r) => `
     <tr><td>${esc(r.incident_id)}</td><td>${esc(r.predicted_service)}</td>
-    <td>${esc(r.ground_truth_service)}</td><td>${r.change_correct ? "OK matched" : "✗"}</td>
-    <td class="${r.service_correct ? "ok" : "miss"}">${r.service_correct ? "OK" : "✗"}</td></tr>`).join("");
+    <td>${esc(r.ground_truth_service)}</td><td>${r.change_correct ? "OK matched" : "âœ—"}</td>
+    <td class="${r.service_correct ? "ok" : "miss"}">${r.service_correct ? "OK" : "âœ—"}</td></tr>`).join("");
   const rag = results.find((r) => /rag|naive/.test(r.file.toLowerCase()));
   const warmRes = results.find((r) => r.file.toLowerCase().includes("warm"));
   if (rag && warmRes) {
@@ -824,7 +840,7 @@ async function init() {
       const cb = $("confirmVerdictBtn");
       if (cb) { cb.textContent = "Confirm"; cb.classList.remove("verified"); }
       renderStatChips();
-      toast(`Memory cleared — ${r.removed_cases} case(s) removed`, "ok");
+      toast(`Memory cleared â€” ${r.removed_cases} case(s) removed`, "ok");
     } catch (e) { toast(e.message, "err"); }
   });
   $("playBtn").addEventListener("click", play);
@@ -835,9 +851,11 @@ async function init() {
   try {
     await loadWorld();
     await loadGraph();
+    refreshBlastPreset();
     await loadIncidents();
     await refreshIngestedList();
     applyAlertHighlights();
+    refreshBlastPreset();
   } catch (e) {
     toast(`Failed to load: ${e.message}`, "err");
   }
@@ -864,7 +882,7 @@ async function sendFeedback(confirmed) {
     if (confirmed && r.feedback && r.feedback.human_verified) verifiedCount += 1;
     const cb = $("confirmVerdictBtn");
     if (cb) {
-      cb.textContent = confirmed ? "Verified ✓" : "Confirm";
+      cb.textContent = confirmed ? "Verified âœ“" : "Confirm";
       cb.classList.toggle("verified", !!confirmed);
     }
     renderStatChips();
@@ -908,18 +926,42 @@ async function runImport() {
 }
 
 /* ---------------- Live Cypher Explorer ---------------- */
+function currentFocusService() {
+  const v = state.run && state.run.verdict && state.run.verdict.root_cause_service;
+  if (v) return v;
+  const gt = state.detail && state.detail.incident && ((state.detail.incident.ground_truth || {}).root_cause_service);
+  if (gt) return gt;
+  const alerts = (state.detail && state.detail.alerts) || [];
+  if (alerts[0] && alerts[0].service) return alerts[0].service;
+  const services = (state.graph && state.graph.services) || [];
+  if (services.length) return services[0].name;
+  return "payments-svc";
+}
+function refreshBlastPreset(name) {
+  const btn = $("blastPresetBtn");
+  if (!btn) return;
+  const svc = name || currentFocusService();
+  btn.dataset.q = `MATCH (root:Service {name:'${String(svc).replace(/'/g, "\\'")}'})<-[:CALLS*1..3]-(impacted:Service) RETURN DISTINCT impacted.name AS service, impacted.tier AS tier ORDER BY impacted.name;`;
+  btn.textContent = `Blast Radius (${svc})`;
+}
 async function runCypher() {
   const q = $("cypherInput").value.trim();
   if (!q) return;
+  const btn = $("runCypherBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Running..."; }
+  $("cypherMeta").textContent = "Running query...";
+  $("cypherRows").innerHTML = '<div class="muted small" style="padding:10px 0">Running query...</div>';
   try {
     const t0 = performance.now();
     const r = await api("/api/cypher", { method: "POST", body: JSON.stringify({ query: q }) });
     const ms = (performance.now() - t0).toFixed(1);
     $("cypherMeta").textContent =
-      `${r.count} rows returned in ${ms} ms (read-only Relate Cypher)${r.truncated ? " — truncated to 100" : ""}`;
+      `${r.count} rows returned in ${ms} ms (read-only Relate Cypher)${r.truncated ? " - truncated to 100" : ""}`;
     const n = r.columns.length;
     const grid = n > 1 ? `minmax(150px, 380px) repeat(${n - 1}, minmax(0, 1fr))` : "1fr";
-    $("cypherRows").innerHTML = r.rows.map((row) =>
+    const header = `<div class="cy-row cy-head" style="grid-template-columns:${grid}">${r.columns.map((c) =>
+      `<span>${esc(c)}</span>`).join("")}</div>`;
+    $("cypherRows").innerHTML = header + r.rows.map((row) =>
       `<div class="cy-row" style="grid-template-columns:${grid}">${r.columns.map((c, i) =>
         `<span class="${i === 0 ? "cy-val" : "cy-dim"}">${esc(typeof row[c] === "object" ? JSON.stringify(row[c]) : String(row[c] ?? ""))}</span>`).join("")}</div>`
     ).join("");
@@ -932,63 +974,113 @@ async function runCypher() {
     $("cypherMeta").textContent = `Error: ${e.message}`;
     $("cypherRows").innerHTML = "";
     toast(e.message, "err");
+  } finally {
+    const btn2 = $("runCypherBtn");
+    if (btn2) { btn2.disabled = false; btn2.textContent = "> Run Cypher"; }
   }
 }
-
 /* ---------------- 60s Judge Tour ---------------- */
 let _tourIdx = -1;
-const TOUR_ACTS = [
-  {
-    label: "ACT 1/5 · ALERT STORM",
-    text: "INC-0001: checkout-svc & api-gateway are paging critical. Alerts fire on upstream victims — keyword RAG guesses the loudest victim (27% acc).",
-    run: async () => {
-      document.querySelector('#tabs button[data-tab="graph"]').click();
-      await selectIncident("INC-0001");
-    },
-  },
-  {
-    label: "ACT 2/5 · GRAPH WALK RCA",
-    text: "Running the LangGraph RCA agent: it walks (:Service)-[:CALLS]->(:Service) downstream, finds HikariCP config change on payments-svc, and writes a Case node.",
-    run: async () => { await runAgent(); },
-  },
-  {
-    label: "ACT 3/5 · AUDIT TRAIL",
-    text: "Every phase is persisted in the SAME .rl file as (:TraceStep)-[:STEP_IN]->(:Run) + evidence edges so on-calls can verify before rolling back.",
-    run: async () => { document.querySelector('#tabs button[data-tab="trace"]').click(); },
-  },
-  {
-    label: "ACT 4/5 · LIVE INGEST & OTEL",
-    text: "Simulating a live PagerDuty / OTel storm: webhooks write directly into the Relate graph and auto-diagnose on arrival.",
-    run: async () => {
-      document.querySelector('#tabs button[data-tab="ingest"]').click();
-      await loadImportSample("otel");
-    },
-  },
-  {
-    label: "ACT 5/5 · COLD VS WARM PROOF",
-    text: "Eval proof: Naive RAG (25%) vs Cold Graph Agent (83%) vs Warm Case-Memory Agent (100%). Try live Cypher in the Cypher tab!",
-    run: async () => {
-      document.querySelector('#tabs button[data-tab="eval"]').click();
-      await loadEvalResults();
-    },
-  },
-];
+let _tourActs = [];
 
+function fmtPct(v) { return `${Math.round(v * 100)}%`; }
+function evalPctMap(results) {
+  const m = {};
+  for (const r of results || []) {
+    const f = (r.file || "").toLowerCase();
+    const acc = r.summary && r.summary.service_accuracy;
+    if (typeof acc !== "number") continue;
+    if (f.includes("warm")) m.warm = fmtPct(acc);
+    else if (f.includes("cold")) m.cold = fmtPct(acc);
+    else if (/rag|naive/.test(f)) m.rag = fmtPct(acc);
+  }
+  return m;
+}
+function pickTourIncident() {
+  if (!state.incidents.length) return null;
+  return state.incidents.find((i) => i.showcase) || state.incidents[0];
+}
+async function buildTourActs() {
+  const inc = pickTourIncident();
+  const iid = inc ? inc.incident_id : null;
+  let pct = {};
+  try { pct = evalPctMap((await api("/api/eval/results")).results || []); } catch {}
+  const rag = pct.rag || "N/A";
+  const cold = pct.cold || "N/A";
+  const warm = pct.warm || "N/A";
+  const impact = inc
+    ? `${iid}: ${inc.title || "live incident"} is paging. Alerts fire on upstream victims - keyword RAG guesses the loudest victim (${rag} acc).`
+    : "No incidents yet. Use the Ingest tab to simulate a PagerDuty/OTel webhook, then start the tour again.";
+  return [
+    {
+      label: "ACT 1/5 - ALERT STORM",
+      text: impact,
+      run: async () => {
+        document.querySelector('#tabs button[data-tab="graph"]').click();
+        if (iid) await selectIncident(iid);
+        else { document.querySelector('#tabs button[data-tab="ingest"]').click(); toast("No incidents found - simulate a webhook to create one.", "err"); }
+      },
+    },
+    {
+      label: "ACT 2/5 - GRAPH WALK RCA",
+      text: "Running the LangGraph RCA agent: it walks (:Service)-[:CALLS]->(:Service) downstream, finds the risky config change, and writes a Case node.",
+      run: async () => {
+        if (!state.current) { toast("No incident selected - ingest one first.", "err"); return; }
+        await runAgent();
+      },
+    },
+    {
+      label: "ACT 3/5 - AUDIT TRAIL",
+      text: "Every phase is persisted in the SAME .rl file as (:TraceStep)-[:STEP_IN]->(:Run) + evidence edges so on-calls can verify before rolling back.",
+      run: async () => {
+        document.querySelector('#tabs button[data-tab="trace"]').click();
+        if (state.current) {
+          await refreshTraceIncidents();
+          traceIncidentSelect.value = state.current;
+          await refreshTraceRuns();
+        }
+      },
+    },
+    {
+      label: "ACT 4/5 - LIVE INGEST & OTEL",
+      text: "Simulating a live PagerDuty / OTel storm: webhooks write directly into the Relate graph and auto-diagnose on arrival.",
+      run: async () => {
+        document.querySelector('#tabs button[data-tab="ingest"]').click();
+        await loadImportSample("otel").catch(() => {});
+      },
+    },
+    {
+      label: "ACT 5/5 - COLD VS WARM PROOF",
+      text: (pct.rag || pct.cold || pct.warm)
+        ? `Eval proof: Naive RAG (${rag}) vs Cold Graph Agent (${cold}) vs Warm Case-Memory Agent (${warm}). Try live Cypher in the Cypher tab!`
+        : "Eval proof: run the Eval tab to compare Naive RAG vs Cold Graph Agent vs Warm Case-Memory Agent. Try live Cypher in the Cypher tab!",
+      run: async () => {
+        document.querySelector('#tabs button[data-tab="eval"]').click();
+        await loadEvalResults();
+      },
+    },
+  ];
+}
 async function advanceTour(step) {
   _tourIdx = step;
-  if (_tourIdx >= TOUR_ACTS.length) {
+  if (_tourIdx === 0 || !_tourActs.length) {
+    try { _tourActs = await buildTourActs(); }
+    catch (e) { toast(`Tour setup failed: ${e.message}`, "err"); return; }
+  }
+  if (_tourIdx >= _tourActs.length) {
     $("tourBanner").classList.add("hidden");
     _tourIdx = -1;
+    _tourActs = [];
     return;
   }
-  const act = TOUR_ACTS[_tourIdx];
+  const act = _tourActs[_tourIdx];
   $("tourBanner").classList.remove("hidden");
   $("tourStepLabel").textContent = act.label;
   $("tourText").textContent = act.text;
-  $("tourNext").textContent = _tourIdx === TOUR_ACTS.length - 1 ? "Finish OK" : "Next →";
-  await act.run();
+  $("tourNext").textContent = _tourIdx === _tourActs.length - 1 ? "Finish" : "Next ->";
+  try { await act.run(); }
+  catch (e) { toast(`Tour step failed: ${e.message}`, "err"); }
 }
-
 function wireUpgrades() {
   $("confirmVerdictBtn")?.addEventListener("click", () => sendFeedback(true));
   $("correctVerdictBtn")?.addEventListener("click", () => sendFeedback(false));
@@ -1014,7 +1106,7 @@ wireUpgrades();
 /* ---------------- Playback back/fit, Cypher click, Postmortem ---------------- */
 function stepBack() {
   const p = state.playback;
-  if (!p.steps.length) { toast("Run the agent first — there is no trace to step.", "err"); return; }
+  if (!p.steps.length) { toast("Run the agent first â€” there is no trace to step.", "err"); return; }
   pause();
   playStepAt(Math.max(0, p.idx - 1));
 }
@@ -1047,12 +1139,12 @@ $("pmCopyBtn")?.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("pmInlinePre").textContent || "");
     toast("Postmortem Markdown copied", "ok");
-  } catch { toast("Copy failed — select text manually", "err"); }
+  } catch { toast("Copy failed â€” select text manually", "err"); }
 });
 $("closePmBtn")?.addEventListener("click", () => $("pmModal").classList.add("hidden"));
 $("copyPmBtn")?.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("pmContent").textContent || "");
     toast("Postmortem Markdown copied", "ok");
-  } catch { toast("Copy failed — select text manually", "err"); }
+  } catch { toast("Copy failed â€” select text manually", "err"); }
 });
