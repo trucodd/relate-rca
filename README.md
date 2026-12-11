@@ -9,22 +9,29 @@ One file holds the whole incident world *and* the agent's memory — no database
 [![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](tests)
 
 > **60-second judge check:** jump to [Verify the real-repo store](#60-second-judge-check-no-api-key-no-server).  
-> **2-minute demo:** see [`relate_rca_demo.mp4`](relate_rca_demo.mp4) (included in this repo).
+> **2-minute demo video:** [Watch on Google Drive](https://drive.google.com/file/d/1iTVFmeXajl0h2BMxfKbA_9trkq9JK6qk/view?usp=sharing)
 
 `relate-rca` is a live incident RCA console that models services, dependencies, deploys, alerts, logs, incidents, agent runs, and learned case memory in the same embedded graph. Instead of blaming the loudest alert, the agent **walks the dependency graph, correlates change windows, verifies evidence, and writes its reasoning back into the graph** as an auditable trail.
 
 ---
 
-## Why this is a good fit for Relate
+## Use case
 
-Most RCA tools treat topology, telemetry, changes, and agent memory as separate systems. `relate-rca` puts them in **one Relate graph** so the same Cypher questions work across the whole investigation:
+When an incident fires, teams get noisy alerts but not the real cause. `relate-rca` solves graph-shaped root cause analysis: it connects symptoms, service dependencies, recent deploys, logs, and past incidents so an agent can find *what changed* and *how failure propagated*.
 
-- *What changed near the symptom?* → correlate `(:Deploy)-[:SHIPPED]->(:Service)` with the incident window.
-- *What could have propagated the failure?* → traverse `(:Service)-[:CALLS*]->(:Service)`.
-- *Why did the agent blame this?* → inspect `(:Run)-[:HAS_STEP]->(:TraceStep)` and evidence edges like `BLAMED`, `ON_PATH`, `EVIDENCE_DEPLOY`, `EVIDENCE_LOG`.
-- *Has this happened before?* → recall `(:Case)-[:BLAMES]->(:Service)` and reuse only human-verified memory.
+The relationships that matter:
+- **Service dependencies** (`Service -[:CALLS]-> Service`) to trace blast radius and propagation paths.
+- **Change causality** (`Deploy -[:SHIPPED]-> Service`, deploys near incident onset) to correlate suspects.
+- **Evidence** (`Incident/Alert/LogLine`, `Run -[:HAS_STEP]-> TraceStep`, `Run -[:BLAMED]/[:EVIDENCE_*]`) to explain the verdict.
+- **Memory** (`Case -[:BLAMES]-> Service`) to reuse verified past diagnoses safely.
 
-Because the store is an embedded `.rl` file, the **database is portable**: commit it, ship it, open it in the CLI, serve it in the UI, or point an MCP client at it — same data, same core.
+## How it uses Relate
+
+- **Mode:** Single file (embedded `.rl`).
+- **Why this mode:** An RCA investigation should be a portable, self-contained artifact. One embedded Relate file holds the full incident world plus the agent’s runs, evidence trail, and case memory — no DB server, easy to commit/share, and the same store works across CLI, UI, and MCP.
+- **What the graph models:** services + `CALLS` dependencies, teams/ownership, deploys, incidents/alerts/logs, ground-truth root causes (benchmark), agent runs/trace steps/evidence edges, and learned `Case` memory (human-verified).
+
+Relate makes the investigation queryable with Cypher (dependency traversal, deploy-window correlation, blast radius, audit trail, memory recall) while keeping the whole system in one portable `.rl` file.
 
 ## What it does
 
@@ -108,7 +115,7 @@ python -c "import relate; db = relate.connect('data/real_repo.rl', read_only=Tru
 
 **Expected:** the recorded run blames `quote` and correlates real commit `GH-2a20c644` (`fix(deps): update src-quote (#4494)`) as the change in the window; blast-radius queries show real dependents like `otel-collector` and `flagd`.
 
-## Quick start
+## Setup and run
 
 ### 1. Install
 
@@ -307,6 +314,19 @@ relate-rca mcp --store data/my_system.rl
 
 This exposes `diagnose_incident`, `get_blast_radius`, `recall_past_cases`, and `query_graph_cypher` over stdio MCP.
 
+## Where the data lives
+
+Persistent Relate stores committed in this repo:
+
+- `data/real_repo.rl` — **primary judge-facing store** (real OpenTelemetry Demo topology + real git deploy history + OTLP-derived incident `OTEL-0001`).
+- `data/incident_world.rl` — synthetic benchmark world (36 ground-truth incidents for eval).
+
+Other data:
+- `data/eval_results/` — committed eval summaries.
+- `data/real_repo_otlp_trace.json` — sample OTLP trace used to create the real-repo incident.
+
+The app/CLI use `--store <path>` or `STORE_PATH` to select a store (default: `data/incident_world.rl`).
+
 ## Evaluation
 
 The synthetic world includes ground-truth incidents so accuracy is measurable, not vibes.
@@ -395,12 +415,10 @@ data/              committed .rl stores + eval results
 tests/             pytest suite
 ```
 
-## Notes / limitations
+## Notes
 
-- The Relate store is embedded and thread-affine; the server uses a single store connection on the app event loop.
-- Ground truth is stored for synthetic incidents. Ingested/live incidents have no baked ground truth — the agent verdict and evidence trail are the artifact (and humans can confirm/override).
-- The real-repo demo trace (`data/real_repo_otlp_trace.json`) is a synthetic OTLP sample used to create a realistic incident; service names/topology and deploy history come from the real upstream repo.
-- Read-only Cypher blocks write operations.
+- **Embedded store:** Relate is embedded/thread-affine, so the server uses a single store connection on the app event loop.
+- **Data provenance:** real OpenTelemetry Demo topology + real git deploy history; reproducible sample OTLP incident; synthetic benchmark includes ground truth for eval; also supports real OTLP/webhooks.
 
 ## License
 
