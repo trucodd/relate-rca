@@ -219,7 +219,8 @@ def import_github_commits(db: RelateGraph, payload: dict) -> dict:
         if not db.service_exists(svc):
             db.upsert_ingested_service(svc)
         ts = str(c.get("timestamp") or c.get("ts") or now_iso())
-        author = str((c.get("author") or {}).get("name") or c.get("author") or "github-bot")
+        author_raw = c.get("author") or "github-bot"
+        author = str(author_raw.get("name") if isinstance(author_raw, dict) else author_raw) or "github-bot"
         msg = str(c.get("message") or "GitHub commit deploy").splitlines()[0][:180]
         ctype = "config_change" if re.search(r"config|pool|env|timeout|limit", msg, re.I) else "code_release"
         db.ingest_deploy(

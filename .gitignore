@@ -2,6 +2,7 @@
 # it is the persistent Relate store judges can open and inspect.
 data/*
 !data/incident_world.rl
+!data/real_repo.rl
 
 # Python
 __pycache__/

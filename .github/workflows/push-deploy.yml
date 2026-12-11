@@ -1,0 +1,24 @@
+name: Notify Relate RCA on Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  record-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send commit metadata to Relate RCA
+        env:
+          RCA_URL: https://tru-relate-rca.onrender.com/api/import/github
+        run: |
+          jq -n \
+            --arg service "${{ github.event.repository.name }}" \
+            --arg sha "${{ github.sha }}" \
+            --arg ts "${{ github.event.head_commit.timestamp }}" \
+            --arg author "${{ github.event.head_commit.author.name }}" \
+            --arg msg "${{ github.event.head_commit.message }}" \
+            '{payload: {service: $service, commits: [{id: $sha, timestamp: $ts, author: $author, message: $msg}]}}' \
+          | curl -fsS --max-time 60 --retry 2 -X POST "$RCA_URL" \
+              -H "Content-Type: application/json" \
+              -d @-
