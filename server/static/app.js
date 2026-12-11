@@ -80,9 +80,6 @@ async function loadWorld() {
   state.world = await api("/api/world");
   $("brainChip").textContent = `Brain: ${state.world.brain}${state.world.llm_provider ? ":" + state.world.llm_provider : ""} - ${state.world.store_path}`;
   renderStatChips();
-  const n = state.world?.counts?.incidents;
-  const el = $("evalIncidentCount");
-  if (el && n != null) el.textContent = String(n);
 }
 
 async function loadGraph() {
@@ -245,7 +242,11 @@ async function selectIncident(iid) {
         root_cause_service: run.verdict_service, change_id: run.verdict_change_id,
         change_type: run.verdict_change_type, confidence: run.confidence,
         evidence_path: run.evidence_path || [],
+        blast_radius: run.blast_radius || [],
+        remediation: run.remediation || "",
       },
+      elapsed_s: run.elapsed_s,
+      postmortem_md: run.postmortem_md || "",
       run_id: run.run_id,
     };
     renderVerdict(state.run);
@@ -563,7 +564,8 @@ async function ingestCall(url, body) {
 function renderIngestResponse(res, elapsed) {
   const v = res.verdict;
   const st = res.__status ?? 200;
-  const secs = elapsed != null ? `${elapsed.toFixed(2)}s` : "";
+  const secsVal = res.elapsed_s != null ? Number(res.elapsed_s) : elapsed;
+  const secs = secsVal != null && !Number.isNaN(secsVal) ? `${secsVal.toFixed(2)}s` : "";
   const diagnosed = !!(v && v.root_cause_service);
   const line1 = diagnosed
     ? `${st} Created \u00B7 Ingested ${esc(res.incident_id)} &amp; auto-diagnosed in ${secs}`
@@ -735,10 +737,17 @@ async function loadEvalResults() {
     bars.innerHTML = "";
     $("evalRowsBody").innerHTML = "";
     if (rowsWrap) rowsWrap.classList.add("hidden");
+    const evalN = $("evalIncidentCount");
+    if (evalN) evalN.textContent = "\u2014";
     $("tkMain").textContent = "Run the eval to compare the graph agent against naive keyword RAG.";
     return;
   }
   if (rowsWrap) rowsWrap.classList.remove("hidden");
+  const evalN = $("evalIncidentCount");
+  if (evalN) {
+    const n = (results.find((r) => (r.summary || {}).n != null) || {}).summary?.n;
+    if (n != null) evalN.textContent = String(n);
+  }
   const kindOf = (file) => {
     const f = (file || "").toLowerCase();
     return f.includes("warm") ? "warm" : f.includes("cold") ? "cold" : "rag";

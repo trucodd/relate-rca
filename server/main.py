@@ -343,6 +343,7 @@ def create_app() -> FastAPI:
                 outcome = timed_run(agent, db, pl.incident_id, trigger="webhook")
                 state = outcome["state"]
                 result["run_id"] = outcome["run_id"]
+                result["elapsed_s"] = outcome["elapsed_s"]
                 result["verdict"] = state.get("result") or {}
                 result["triage"] = state.get("triage") or {}
                 result["candidates"] = state.get("candidates") or []
