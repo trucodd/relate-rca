@@ -1,8 +1,9 @@
-# Regenerable artifacts. NOTE: data/incident_world.rl IS committed on purpose -
-# it is the persistent Relate store judges can open and inspect.
+# Regenerable artifacts. NOTE: data/incident_world.rl and data/real_repo.rl ARE
+# committed on purpose - the persistent Relate stores judges can open and inspect.
 data/*
 !data/incident_world.rl
 !data/real_repo.rl
+!data/real_repo_otlp_trace.json
 
 # Python
 __pycache__/

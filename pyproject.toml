@@ -1,0 +1,52 @@
+# Packaging for relate-rca.
+#
+# `pip install -e .` puts the `relate-rca` command on your PATH:
+#     relate-rca build | ingest | inspect | query | solve | demo | eval | mirror | mcp | serve
+#
+# requirements.txt stays the source of truth for the dependency list
+# (Render/Docker install from it); the list below mirrors it exactly.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "relate-rca"
+version = "0.5.1"
+description = "RCA agent on an embedded Relate (.rl) graph store by Neo4j - one file is the whole world plus the agent's memory"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+keywords = ["neo4j", "relate", "rca", "incident-response", "graph", "sre"]
+
+dependencies = [
+    "langgraph>=0.2.60",
+    "langchain-core>=0.3.29",
+    "langchain-openai>=0.2.14",
+    "relate-db>=1.5",
+    "neo4j>=5.26",
+    "pydantic>=2.9",
+    "rich>=13.9",
+    "python-dotenv>=1.0",
+    "networkx>=3.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "matplotlib>=3.8"]
+
+[project.scripts]
+relate-rca = "rca_agent.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/relate-rca/relate-rca"
+
+[tool.setuptools.packages.find]
+include = ["rca_agent*", "server*"]
+
+[tool.setuptools.package-data]
+server = ["static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

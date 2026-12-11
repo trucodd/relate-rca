@@ -37,11 +37,17 @@ def _otel_attr(attrs: list[dict], key: str, default: str = "") -> str:
 
 
 def import_otel_traces(
-    db: RelateGraph, payload: dict, create_incident_on_error: bool = True
+    db: RelateGraph,
+    payload: dict,
+    create_incident_on_error: bool = True,
+    onset_ts: Optional[str] = None,
 ) -> dict:
     """Parse OTLP JSON (`resourceSpans`) -> upsert (:Service)-[:CALLS]->(:Service)
     edges from cross-service parent/child spans, and optionally create an
-    (:Incident) when error spans are present."""
+    (:Incident) when error spans are present.
+
+    `onset_ts` pins the incident/alert/log timestamps (ISO8601, e.g. to align
+    a replayed trace with the deploy history); default is now."""
     resource_spans = payload.get("resourceSpans")
     if not isinstance(resource_spans, list) or not resource_spans:
         raise ImportError_("Expected OTLP JSON with non-empty 'resourceSpans' list")
@@ -85,7 +91,7 @@ def import_otel_traces(
     if create_incident_on_error and error_spans:
         seq = db.next_seq("OTEL-", "Incident", "incident_id")
         incident_id = f"OTEL-{seq:04d}"
-        ts = now_iso()
+        ts = onset_ts or now_iso()
         db.ingest_incident(
             incident_id=incident_id,
             onset_ts=ts,
@@ -154,11 +160,16 @@ def _parse_simple_compose_yaml(text: str) -> dict:
             in_depends = stripped.startswith("depends_on:")
         elif current_svc and in_depends and indent >= 6:
             if stripped.startswith("- "):
-                dep = stripped[2:].strip().strip("\"'")
+                dep = stripped[2:].strip().strip("\"'").split(":", 1)[0].strip().strip("\"'")
                 if dep:
                     services[current_svc]["depends_on"].append(dep)
             elif stripped.endswith(":"):
                 dep = stripped[:-1].strip().strip("\"'")
+                if dep:
+                    services[current_svc]["depends_on"].append(dep)
+            elif stripped.endswith("}") and ":" in stripped:
+                # long-form map entries: kafka: {} or kafka: {condition: service_healthy}
+                dep = stripped.split(":", 1)[0].strip().strip("\"'")
                 if dep:
                     services[current_svc]["depends_on"].append(dep)
     return {"services": services}
@@ -199,6 +210,30 @@ def import_compose(db: RelateGraph, payload: Any) -> dict:
     }
 
 
+_SRC_COMPONENT_RE = re.compile(r"\bsrc-([a-z0-9][a-z0-9_-]*)", re.I)
+_SCOPE_RE = re.compile(r"^\w+\(([\w.-]+)\)")
+
+
+def _commit_service(db: RelateGraph, msg: str, default: str) -> str:
+    """Map a commit message to a real service when possible.
+
+    Renovate-style dependency bumps (`fix(deps): update src-quote (#4494)`)
+    name the touched component in two places: an explicit `src-<name>` token,
+    or a conventional-commit scope `fix(<name>):`. The mapping is applied only
+    when that service already exists in the graph (i.e. the compose topology
+    was imported first), so unrelated scopes like `deps` or `ci` never create
+    phantom services - they fall back to the payload's default service name.
+    """
+    match = _SRC_COMPONENT_RE.search(msg)
+    candidate = match.group(1).strip("-_").lower() if match else ""
+    if not candidate:
+        scope_match = _SCOPE_RE.match(msg)
+        candidate = scope_match.group(1).lower() if scope_match else ""
+    if candidate and db.service_exists(candidate):
+        return candidate
+    return default
+
+
 def import_github_commits(db: RelateGraph, payload: dict) -> dict:
     """Import a GitHub push webhook (`commits`) or `{service, commits}` payload
     as (:Deploy)-[:SHIPPED]->(:Service) nodes."""
@@ -215,13 +250,14 @@ def import_github_commits(db: RelateGraph, payload: dict) -> dict:
     for c in commits:
         sha = str(c.get("id") or c.get("sha") or "")[:8] or f"GH-{db.next_seq('GH-', 'Deploy', 'change_id'):04d}"
         change_id = f"GH-{sha}" if not sha.startswith("GH-") else sha
-        svc = str(c.get("service") or default_svc)
+        raw_msg = str(c.get("message") or "GitHub commit deploy").splitlines()[0]
+        svc = str(c.get("service") or _commit_service(db, raw_msg, default_svc))
         if not db.service_exists(svc):
             db.upsert_ingested_service(svc)
         ts = str(c.get("timestamp") or c.get("ts") or now_iso())
         author_raw = c.get("author") or "github-bot"
         author = str(author_raw.get("name") if isinstance(author_raw, dict) else author_raw) or "github-bot"
-        msg = str(c.get("message") or "GitHub commit deploy").splitlines()[0][:180]
+        msg = raw_msg[:180]
         ctype = "config_change" if re.search(r"config|pool|env|timeout|limit", msg, re.I) else "code_release"
         db.ingest_deploy(
             change_id=change_id,

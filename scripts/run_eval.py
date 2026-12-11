@@ -29,10 +29,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate the RCA agent")
     parser.add_argument("--limit", type=int, default=0, help="evaluate only the first N incidents")
     parser.add_argument("--skip-baseline", action="store_true")
+    parser.add_argument("--store", default=None,
+                        help="Path to the .rl store (default: STORE_PATH or data/incident_world.rl)")
     args = parser.parse_args()
 
     console = Console()
-    db = RelateGraph(settings.store_path)
+    db = RelateGraph(Path(args.store).resolve() if args.store else settings.store_path)
     incident_ids = [i["incident_id"] for i in db.list_incidents()]
     if args.limit:
         incident_ids = incident_ids[: args.limit]

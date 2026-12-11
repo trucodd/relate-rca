@@ -15,6 +15,25 @@ jobs:
           python-version: "3.11"
           cache: "pip"
       - run: pip install -r requirements.txt
+      - run: pip install -e .        # installs the `relate-rca` console command
       - run: python -m pytest -q
-      - run: python scripts/build_world.py --force
+      - run: relate-rca build --store data/incident_world.rl --force
       - run: python scripts/run_eval.py
+      # CLI smoke: the exact command set a judge runs, against the committed
+      # real-repo store and a freshly built store.
+      - name: CLI smoke - inspect / query / build / solve
+        run: |
+          relate-rca inspect --store data/real_repo.rl
+          relate-rca query --store data/real_repo.rl \
+            --cypher "MATCH (s:Service) RETURN count(s) AS n"
+          relate-rca build --store /tmp/cli_smoke.rl --seed 7 --incidents 4
+          relate-rca solve INC-0001 --store /tmp/cli_smoke.rl --no-write
+      # Judge flow: prove the "any real repo -> standalone .rl -> query it" path
+      # against an EXTERNAL repository on every push.
+      - name: Judge flow - ingest a real repo and query it
+        run: |
+          git clone --depth 5 https://github.com/octocat/Hello-World.git /tmp/real-repo
+          python scripts/ingest_real_repo.py --repo /tmp/real-repo --service hello-world --out data/judge_smoke.rl --fresh
+          python scripts/query_store.py --store data/judge_smoke.rl \
+            --cypher "MATCH (d:Deploy)-[:SHIPPED]->(s:Service) RETURN d.change_id AS change, s.name AS service"
+          rm -f data/judge_smoke.rl

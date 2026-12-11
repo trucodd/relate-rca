@@ -1,0 +1,80 @@
+{
+  "_comment": "Sample OTLP JSON trace for the real-repo judge store. The failure story matches real opentelemetry-demo history: commit GH-2a20c644 (fix(deps): update src-quote (#4494), 2026-12-09T08:58:13Z) ships to the quote service; one minute later quotes start failing, checkout cannot get shipping quotes, and the frontend surfaces 500s. Feed it to scripts/ingest_real_repo.py --otel to create incident OTEL-0001. Clearly a synthetic sample: only the service names and topology come from the upstream repo.",
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "frontend"}},
+          {"key": "telemetry.sdk.language", "value": {"stringValue": "typescript"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "frontend.http"},
+          "spans": [
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "fe9f51a1b2c3d4e5",
+              "parentSpanId": "",
+              "name": "HTTP GET /api/quote",
+              "kind": "SERVER",
+              "startTimeUnixNano": "1765270753000000000",
+              "endTimeUnixNano": "1765270753142000000",
+              "status": {"code": 2, "message": "upstream 500: quote service returned an empty quote list"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "checkout"}},
+          {"key": "telemetry.sdk.language", "value": {"stringValue": "go"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "checkout.grpc"},
+          "spans": [
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "c0a1b2c3d4e5f6a7",
+              "parentSpanId": "fe9f51a1b2c3d4e5",
+              "name": "otel.demo.CheckoutService/GetShippingQuote",
+              "kind": "CLIENT",
+              "startTimeUnixNano": "1765270753080000000",
+              "endTimeUnixNano": "1765270753120000000",
+              "status": {"code": 2, "message": "quoteservice.Quote: rpc error: empty quote dataset"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "quote"}},
+          {"key": "telemetry.sdk.language", "value": {"stringValue": "go"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "quote.grpc"},
+          "spans": [
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "9a8b7c6d5e4f3210",
+              "parentSpanId": "c0a1b2c3d4e5f6a7",
+              "name": "otel.demo.QuoteService/GetQuote",
+              "kind": "SERVER",
+              "startTimeUnixNano": "1765270753090000000",
+              "endTimeUnixNano": "1765270753118000000",
+              "status": {"code": 2, "message": "failed to load quotes: empty quote dataset after src-quote dependency update"}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

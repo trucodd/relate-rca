@@ -16,8 +16,11 @@ def _s(key: str, default: str = "") -> str:
 class Settings:
     """All knobs live here; everything is overridable via .env.
 
-    There is exactly ONE database in this project: the embedded Relate store
-    at data/incident_world.rl. No servers, no connection strings.
+    Default database: the embedded Relate store at data/incident_world.rl
+    (the synthetic world used for scored evals). Point STORE_PATH at any
+    other .rl file to open that instead - e.g. the real-repo snapshot:
+
+        STORE_PATH=data/real_repo.rl python server/main.py
     """
 
     def __init__(self) -> None:
@@ -36,6 +39,12 @@ class Settings:
 
     @property
     def store_path(self) -> Path:
+        """Primary store. STORE_PATH overrides the default synthetic world;
+        relative paths resolve against the project root."""
+        override = _s("STORE_PATH")
+        if override:
+            path = Path(override)
+            return path if path.is_absolute() else ROOT / path
         return self.data_dir / "incident_world.rl"
 
     @property

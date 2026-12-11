@@ -12,6 +12,7 @@
 Usage:
     python scripts/demo.py                 # showcase incident, heuristic brain
     python scripts/demo.py --mode llm      # uses LLM_PROVIDER from .env
+    python scripts/demo.py --store X.rl    # any other .rl store
 """
 
 import sys
@@ -55,6 +56,8 @@ def pick_warmups(db: RelateGraph, showcase_root: str, n: int = 2) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the RCA demo arc")
     parser.add_argument("--mode", choices=["auto", "heuristic", "llm"], default="auto")
+    parser.add_argument("--store", default=None,
+                        help="Path to the .rl store (default: STORE_PATH or data/incident_world.rl)")
     args = parser.parse_args()
 
     console = Console()
@@ -62,7 +65,7 @@ def main() -> None:
     if args.mode == "llm" or (args.mode == "auto" and settings.llm_provider):
         chat_model = make_chat_model(settings)
 
-    db = RelateGraph(settings.store_path)
+    db = RelateGraph(Path(args.store).resolve() if args.store else settings.store_path)
     counts = db.counts()
     brain_label = "heuristic" if chat_model is None else f"llm:{settings.llm_provider}"
     agent = make_rca_agent(chat_model, db)
