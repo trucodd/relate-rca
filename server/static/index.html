@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>relate-rca — live incident console</title>
+  <title>relate-rca &mdash; live incident console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
@@ -40,7 +40,7 @@
     <div class="tour-badge" id="tourStepLabel">ACT 1/5</div>
     <div class="tour-text" id="tourText">Starting 60s Judge Tour...</div>
     <div class="tour-controls">
-      <button id="tourNext" class="btn primary">Next →</button>
+      <button id="tourNext" class="btn primary">Next &rarr;</button>
       <button id="tourStop" class="btn ghost">Exit</button>
     </div>
   </div>
@@ -59,7 +59,7 @@
               <button id="pauseBtn" title="pause">||</button>
               <button id="stepBtn" title="next step">>|</button>
               <button id="fitBtn" title="fit graph to view">[ ]</button>
-              <span class="play-label" id="playLabel">ready · 6-stage LangGraph</span>
+              <span class="play-label" id="playLabel">ready &middot; 6-stage LangGraph</span>
             </div>
             <div class="cypher" id="cypherBox" title="Click to run in Cypher Explorer" style="cursor:pointer">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
           </div>
@@ -72,9 +72,9 @@
         <aside class="incident-card" id="incidentCard">
           <div class="card-label">INCIDENT</div>
           <select id="incidentSelect" title="select incident"></select>
-          <h3 id="incTitle">—</h3>
-          <div class="kv"><span class="amber">Impact:</span><b id="incImpact">—</b></div>
-          <div class="kv"><span>Ground truth:</span><b id="incRoot">—</b></div>
+          <h3 id="incTitle">&mdash;</h3>
+          <div class="kv"><span class="amber">Impact:</span><b id="incImpact">&mdash;</b></div>
+          <div class="kv"><span>Ground truth:</span><b id="incRoot">&mdash;</b></div>
           <div class="verdict hidden" id="incVerdict"></div>
           <div class="card-actions">
             <button id="runAgent" class="btn primary">> Run agent</button>
@@ -98,11 +98,11 @@
         <aside class="node-panel hidden" id="nodePanel">
           <button class="close" id="nodePanelClose">x</button>
           <div class="card-label">SERVICE</div>
-          <h3 id="npName">—</h3>
-          <div class="kv"><span>kind</span><b id="npKind">—</b></div>
-          <div class="kv"><span>team</span><b id="npTeam">—</b></div>
-          <div class="kv"><span>tier</span><b id="npTier">—</b></div>
-          <div class="kv"><span>SLO p99</span><b id="npSlo">—</b></div>
+          <h3 id="npName">&mdash;</h3>
+          <div class="kv"><span>kind</span><b id="npKind">&mdash;</b></div>
+          <div class="kv"><span>team</span><b id="npTeam">&mdash;</b></div>
+          <div class="kv"><span>tier</span><b id="npTier">&mdash;</b></div>
+          <div class="kv"><span>SLO p99</span><b id="npSlo">&mdash;</b></div>
           <div class="np-section"><h4>Paging in this incident</h4><div id="npAlerts" class="np-list"></div></div>
           <div class="np-section"><h4>Deploys in window</h4><div id="npDeploys" class="np-list"></div></div>
           <div class="np-section"><h4>ERROR logs (window)</h4><div id="npLogs" class="np-list"></div></div>
@@ -178,10 +178,10 @@
     </section>
 
     <!-- ============ EVAL ============ -->
-    <section id="tab-eval" class="tab" style="overflow:auto">
+    <section id="tab-eval" class="tab">
       <div class="panel wide">
         <div class="row-between eval-topline">
-          <h2 style="margin-bottom:0">Evaluation Harness — Naive Keyword RAG vs. Embedded Relate Graph Agent (<span id="evalIncidentCount">…</span> Incidents)</h2>
+          <h2 style="margin-bottom:0">Evaluation Harness &mdash; Naive Keyword RAG vs. Embedded Relate Graph Agent (<span id="evalIncidentCount">&hellip;</span> Incidents)</h2>
           <button id="evalRun" class="btn ghost">Run full eval</button>
         </div>
         <div id="evalStatus" class="phase-msg hidden"></div>
@@ -191,14 +191,14 @@
         </table>
         <div id="evalBars" class="eval-bars"></div>
         <div id="evalRowsWrap" class="hidden">
-          <h3 class="mt">Per-incident detail — memory-warm run</h3>
+          <h3 class="mt">Per-incident detail &mdash; memory-warm run</h3>
           <table class="eval-table" id="evalRowsTable">
             <thead><tr><th>incident</th><th>predicted</th><th>ground truth</th><th>change</th><th>OK</th></tr></thead>
             <tbody id="evalRowsBody"></tbody>
           </table>
         </div>
       </div>
-      <div class="panel wide takeaway-panel" style="min-height:420px">
+      <div class="panel wide takeaway-panel">
         <div class="tk-main" id="tkMain">Run the eval to compare the graph agent against naive keyword RAG.</div>
         <div class="tk-sub" id="tkSub">Every prediction is backed by (:TraceStep)-[:STEP_IN]->(:Run) evidence inside data/incident_world.rl.</div>
       </div>

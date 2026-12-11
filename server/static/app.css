@@ -367,6 +367,8 @@ main { flex: 1; min-height: 0; display: flex; background: var(--bg); }
 .c-remember { background: #0284c7; } .c-report { background: #3b82f6; }
 
 /* ---------- eval tab (video: uppercase-header table of rounded rows + takeaway) ---------- */
+#tab-eval.active { overflow-y: auto; flex-direction: column; gap: 14px; padding: 14px; }
+#tab-eval .panel.wide { height: auto; overflow: visible; flex: 0 0 auto; margin: 0; }
 .eval-topline { align-items: flex-start; }
 .eval-table { width: 100%; border-collapse: separate; border-spacing: 0 12px; margin-top: 6px; font-size: 13.5px; }
 .eval-table th {
@@ -392,6 +394,9 @@ main { flex: 1; min-height: 0; display: flex; background: var(--bg); }
 .eval-table tr.row-warm td b { color: #1dc25c; }
 .eval-bars { display: none; }   /* video shows only the table */
 .tag { display: none; }
+.takeaway-panel { min-height: 0 !important; padding: 14px 20px; }
+.tk-main { color: #42d77d; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.tk-sub { color: var(--dim); font-size: 13px; margin-top: 6px; }
 
 /* ---------- cypher tab (video: pill presets, big input w/ floating run button, bar rows) ---------- */
 .cypher-input-wrap { position: relative; }
