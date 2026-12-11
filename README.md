@@ -1,38 +1,116 @@
 # relate-rca
 
-`relate-rca` is a live incident RCA (root cause analysis) console built around a single embedded [Relate](https://pypi.org/project/relate-db/) graph store (`.rl`). It models a service topology, incidents, alerts, deploys, logs, agent runs, and case memory in the same graph so an agent can walk dependencies, correlate changes, and explain *why* it blamed a root cause.
+**Graph-native Root Cause Analysis on a single embedded [Relate](https://github.com/neo4j/relate) `.rl` file.**  
+One file holds the whole incident world *and* the agent's memory — no database server, no infra, no API key required.
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Relate by Neo4j](https://img.shields.io/badge/graph-Relate%20by%20Neo4j-018BFF)](https://github.com/neo4j/relate)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](tests)
+
+> **60-second judge check:** jump to [Verify the real-repo store](#60-second-judge-check-no-api-key-no-server).  
+> **2-minute demo:** see [`relate_rca_demo.mp4`](relate_rca_demo.mp4) (included in this repo).
+
+`relate-rca` is a live incident RCA console that models services, dependencies, deploys, alerts, logs, incidents, agent runs, and learned case memory in the same embedded graph. Instead of blaming the loudest alert, the agent **walks the dependency graph, correlates change windows, verifies evidence, and writes its reasoning back into the graph** as an auditable trail.
+
+---
+
+## Why this is a good fit for Relate
+
+Most RCA tools treat topology, telemetry, changes, and agent memory as separate systems. `relate-rca` puts them in **one Relate graph** so the same Cypher questions work across the whole investigation:
+
+- *What changed near the symptom?* → correlate `(:Deploy)-[:SHIPPED]->(:Service)` with the incident window.
+- *What could have propagated the failure?* → traverse `(:Service)-[:CALLS*]->(:Service)`.
+- *Why did the agent blame this?* → inspect `(:Run)-[:HAS_STEP]->(:TraceStep)` and evidence edges like `BLAMED`, `ON_PATH`, `EVIDENCE_DEPLOY`, `EVIDENCE_LOG`.
+- *Has this happened before?* → recall `(:Case)-[:BLAMES]->(:Service)` and reuse only human-verified memory.
+
+Because the store is an embedded `.rl` file, the **database is portable**: commit it, ship it, open it in the CLI, serve it in the UI, or point an MCP client at it — same data, same core.
 
 ## What it does
 
-- **Graph RCA agent**: triage -> localize -> correlate -> verify -> remember -> report (LangGraph state machine, with a deterministic heuristic brain for zero-API-key runs).
-- **Evidence/audit trail**: each run is written back as `(:Run)` / `(:TraceStep)` nodes with evidence edges, inspectable in the UI and via Cypher.
-- **Live ingest**: webhook-style payloads (PagerDuty / Datadog / generic storm+deploy) are normalized into graph nodes and can be auto-diagnosed.
-- **Engineering importers**: import OpenTelemetry traces, Docker Compose topology, or GitHub commit events into the same graph - and `scripts/ingest_real_repo.py` turns ANY git repo into a standalone `.rl` store (see the judge section below).
-- **Case memory (human-in-the-loop)**: solved incidents write `Case` nodes. Confirm/override feedback marks cases as human-verified; only trusted verified memory is used for scoring bonuses (prevents wrong self-diagnoses from poisoning later incidents).
-- **Eval harness**: compares naive keyword RAG vs graph agent (cold) vs graph agent (warm/verified memory) on incidents with stored ground truth.
+- **Graph RCA agent (LangGraph):** `triage -> localize -> correlate -> verify -> remember -> report`. Runs with a deterministic heuristic brain (zero API key) or an optional OpenAI-compatible LLM brain.
+- **Auditable evidence trail:** every run is written back as `(:Run)` / `(:TraceStep)` nodes with evidence edges, inspectable in the UI and via read-only Cypher.
+- **Live ingest:** normalize webhook-style payloads (PagerDuty / Datadog / generic storm+deploy) into graph nodes and optionally auto-diagnose them.
+- **Engineering importers:** import OpenTelemetry traces, Docker Compose topology, or GitHub commit events into the same graph.
+- **Real-repo ingestion:** `relate-rca ingest` turns *any* git repo into a standalone `.rl` store (git history + compose topology + optional OTLP trace).
+- **Case memory (human-in-the-loop):** solved incidents write `(:Case)` nodes. Confirm/override feedback marks cases as human-verified; only trusted verified memory is used for scoring bonuses (prevents wrong self-diagnoses from poisoning later incidents).
+- **Eval harness:** compares naive keyword RAG vs graph agent (cold memory) vs graph agent (warm verified memory) on incidents with stored ground truth.
+- **Three surfaces, one core:** CLI for lifecycle/verification, web console for interactive investigation, MCP server for Claude Code / Cursor.
 
-## Project layout
+## How it works
 
-```text
-server/            FastAPI app + static SPA (live console)
-rca_agent/
-  agent/           LangGraph RCA agent (heuristic/LLM), prompts, postmortem
-  baseline/        naive RAG baseline
-  evals/           evaluation harness
-  store/           Relate graph access layer
-  ingest.py        webhook normalization (PagerDuty/Datadog/generic)
-  importers.py     OTel / Docker Compose / GitHub importers
-scripts/           build world, run eval, ingest/query real repos, demo, Aura mirror
-data/              generated world + real-repo snapshot + eval results
-tests/             pytest suite
+### Agent flow
+
+```mermaid
+flowchart LR
+    A[Alert storm / incident] --> B[Triage]
+    B --> C[Localize on graph]
+    C --> D[Correlate deploy window]
+    D --> E[Verify with logs & path]
+    E --> F[Remember as Case]
+    F --> G[Report / postmortem]
+    C -. recalls .-> M[(Case memory)]
+    F -. writes .-> M
+    B & C & D & E & F & G -. writes .-> R[(Run + TraceStep evidence)]
 ```
+
+### What lives in the graph
+
+| Node / edge | Meaning |
+| --- | --- |
+| `(:Service)-[:CALLS]->(:Service)` | Service dependency / propagation path |
+| `(:Team)-[:OWNS]->(:Service)` | Ownership |
+| `(:Deploy)-[:SHIPPED]->(:Service)` | Change event (code/config/dependency/migration/infra) |
+| `(:Incident)` + `(:Alert)` / `(:LogLine)` | Symptom timeline and evidence |
+| `(:Incident)-[:ROOT_CAUSE]->(:Service)` | Ground truth (synthetic benchmark incidents) |
+| `(:Run)-[:HAS_STEP]->(:TraceStep)` | Agent execution trace (auditable) |
+| `(:Run)-[:BLAMED]->(:Service)` / `[:EVIDENCE_*]` | Agent verdict and evidence links |
+| `(:Case)-[:BLAMES]->(:Service)` | Learned memory, optionally human-verified |
+
+## 60-second judge check (no API key, no server)
+
+Two committed Relate stores ship in `data/`:
+
+- `data/incident_world.rl` — synthetic world used for the **scored** eval (36 incidents with ground truth: 30 standard + 6 adversarial silent-regression cases where warm memory matters).
+- `data/real_repo.rl` — **real-world proof** built from the actual [open-telemetry/opentelemetry-demo](https://github.com/open-telemetry/opentelemetry-demo) repository. Same schema, same queries, same agent — real data.
+
+| What | Source | Scale in the committed real store |
+| --- | --- | --- |
+| `(:Service)-[:CALLS]->` topology | layered compose files (`compose.yaml` + `compose.full.yaml` + `compose.observability.yaml` + `compose.agent.yaml`) | 32 services, 69 edges |
+| `(:Deploy)-[:SHIPPED]->` history | 25 real git commits; Renovate-style commits (e.g. `update src-quote`) mapped to the matching service | 25 deploys on 11 services |
+| `(:Incident)` + alerts + logs | sample OTLP trace (`data/real_repo_otlp_trace.json`) timed 1 minute after the real `src-quote` commit | incident `OTEL-0001` |
+| Recorded agent run | verdict + evidence edges (`BLAMED`, `ON_PATH`, `EVIDENCE_*`) | blames `quote`, cites real commit `GH-2a20c644` |
+
+```bash
+pip install -e ".[dev]"             # one-time; puts `relate-rca` on your PATH
+
+# 1. instant overview: counts, blast radius, latest REAL deploys, incidents, verdicts
+relate-rca inspect --store data/real_repo.rl
+
+# 2. one-shot read-only Cypher: the recorded agent verdict and its evidence
+relate-rca query --store data/real_repo.rl \
+  --cypher "MATCH (r:Run)-[:BLAMED]->(s:Service) RETURN r.incident_id AS incident, s.name AS blamed, r.verdict_change_id AS change"
+
+# 3. run the agent live on the real incident (writes its evidence trail back into the same file)
+relate-rca solve OTEL-0001 --store data/real_repo.rl
+```
+
+No pip? The same checks work from a source checkout:
+
+```bash
+python scripts/query_store.py --store data/real_repo.rl
+python scripts/query_store.py --store data/real_repo.rl \
+  --cypher "MATCH (r:Run)-[:BLAMED]->(s:Service) RETURN r.incident_id, s.name, r.verdict_change_id"
+
+# or plain Python - a .rl file IS the database (embedded, no server)
+python -c "import relate; db = relate.connect('data/real_repo.rl', read_only=True); print(db.execute('MATCH (s:Service) RETURN count(s) AS n').single()['n'])"
+```
+
+**Expected:** the recorded run blames `quote` and correlates real commit `GH-2a20c644` (`fix(deps): update src-quote (#4494)`) as the change in the window; blast-radius queries show real dependents like `otel-collector` and `flagd`.
 
 ## Quick start
 
 ### 1. Install
-
-Either install dependencies and run things with `python scripts/...` (below), or install the
-package once and get a single `relate-rca` command for everything:
 
 ```bash
 python -m venv .venv
@@ -46,10 +124,7 @@ pip install -r requirements.txt     # classic path: python scripts/... commands
 pip install -e ".[dev]"             # adds the `relate-rca` command to your PATH
 ```
 
-After `pip install -e ".[dev]"` the whole project is one command with nine subcommands
-(build / ingest / inspect / query / solve / demo / eval / mirror / serve - see the
-command table below). The `python scripts/...` invocations used throughout this README
-are the same code paths with the same flags.
+After `pip install -e ".[dev]"` the whole project is one command (`build / ingest / inspect / query / solve / demo / eval / mirror / mcp / serve`). The `python scripts/...` invocations used throughout this README are the same code paths with the same flags.
 
 ### 2. Build the synthetic world
 
@@ -58,12 +133,13 @@ python scripts/build_world.py --force
 # or: relate-rca build --store data/incident_world.rl --force
 ```
 
-This generates the embedded store at `data/incident_world.rl` (topology, deploys, alerts, logs, incidents with ground truth).
+Generates `data/incident_world.rl` (deterministic, seed 42): topology, deploys, alerts, logs, and incidents with ground truth.
 
 ### 3. (Optional) Run evaluation
 
 ```bash
 python scripts/run_eval.py
+# or: relate-rca eval --store data/incident_world.rl
 ```
 
 Results are written to `data/eval_results/`.
@@ -75,101 +151,51 @@ python server/main.py
 # or: relate-rca serve --store data/incident_world.rl --port 7860
 ```
 
-Open http://localhost:7860 (or set `PORT`).
+Open http://localhost:3000 by default (or the port you set via `PORT` / `--port`).
 
-## One CLI, one UI, one MCP - the same core, three surfaces
+## One CLI, one UI, one MCP — same core
 
-`relate-rca` is one codebase with three ways in, all opening the SAME `.rl` store through
-the same `rca_agent` core. They deliberately do NOT duplicate each other:
+`relate-rca` is one codebase with three surfaces, all opening the **same `.rl` store** through the same `rca_agent` core:
 
-| surface | job | why it exists |
+| Surface | Job | Why it exists |
 | --- | --- | --- |
-| **CLI** (`relate-rca ...`) | the data lifecycle + verification: build stores, ingest real repos, inspect, query, solve one incident, eval, mirror | scriptable, zero-setup, works over SSH and in CI; this is what a judge can verify in one minute |
-| **UI** (`relate-rca serve`) | interactive investigation: click an incident, watch the evidence trail, ingest webhooks, give human-verified feedback | humans diagnose visually during an outage |
-| **MCP** (`relate-rca mcp`) | exposes `diagnose_incident` / Cypher tools to Claude Code, Cursor, etc. | your editor becomes another RCA client |
+| **CLI** (`relate-rca ...`) | Data lifecycle + verification: build stores, ingest real repos, inspect, query, solve one incident, eval, mirror | Scriptable, zero-setup, works over SSH/CI; the fastest way for a judge to verify |
+| **UI** (`relate-rca serve`) | Interactive investigation: graph view, incident timeline, evidence trail, live ingest, human feedback, Cypher console | Humans diagnose visually during an outage |
+| **MCP** (`relate-rca mcp`) | Exposes `diagnose_incident`, `get_blast_radius`, `recall_past_cases`, `query_graph_cypher` over stdio | Claude Code / Cursor can query the incident graph directly |
 
-The UI and CLI stay connected through the store file itself: `relate-rca solve` writes the
-same `(:Run)` / `(:TraceStep)` / `(:Case)` nodes the UI reads, and `relate-rca serve` opens
-whatever store the CLI just built. This mirrors the Neo4j ecosystem itself (one database,
-separate `cypher-shell` CLI and Browser UI) - and here both surfaces ship in one package.
+The surfaces stay connected through the store file itself: `relate-rca solve` writes the same `(:Run)` / `(:TraceStep)` / `(:Case)` nodes the UI reads, and `relate-rca serve` opens whatever store the CLI just built.
 
-### The command set
+### CLI reference
 
-| relate-rca command | same thing without the package | what it does |
-| --- | --- | --- |
-| `relate-rca build --store data/incident_world.rl --force` | `python scripts/build_world.py --force` | generate the synthetic incident world (seed 42, deterministic) |
-| `relate-rca ingest --repo <path> --store data/my_repo.rl` | `python scripts/ingest_real_repo.py --repo <path> --out ...` | ANY real repo -> standalone `.rl` (git + compose + OTel) |
-| `relate-rca inspect --store data/real_repo.rl` | `python scripts/query_store.py --store ...` | read-only overview: counts, blast radius, deploys, incidents, verdicts |
-| `relate-rca query --store X --cypher "..."` | `python scripts/query_store.py --store X --cypher "..."` | one-shot read-only Cypher |
-| `relate-rca solve INC-0001 --store X` | *(CLI-only - the judge's single-incident command)* | run the agent on one incident: verdict, evidence trail, ground-truth check |
-| `relate-rca demo --store X` | `python scripts/demo.py --store X` | the 2-minute arc: CHAOS -> VILLAIN -> WARM-UP -> HERO -> MEMORY -> RECEIPT |
-| `relate-rca eval --store X [--limit N]` | `python scripts/run_eval.py --store X` | graph agent (cold/warm memory) vs naive RAG, scored |
-| `relate-rca mirror` | `python scripts/mirror_to_aura.py` | load the same world into a Neo4j Aura server |
-| `relate-rca mcp --store X` | `python -m rca_agent.mcp_server` | stdio MCP server: `diagnose_incident`, blast radius, past cases, read-only Cypher for Claude Code / Cursor |
-| `relate-rca serve --store X --port 7860` | `python server/main.py` | the live console UI against any store |
+| Command | What it does |
+| --- | --- |
+| `relate-rca build --store data/incident_world.rl --force` | Generate the synthetic incident world (seed 42, deterministic) |
+| `relate-rca ingest --repo <path> --store data/my_repo.rl` | Turn any git repo into a `.rl` store (git + compose + optional OTel) |
+| `relate-rca inspect --store data/real_repo.rl` | Read-only overview: counts, blast radius, deploys, incidents, verdicts |
+| `relate-rca query --store X --cypher "..."` | Run one read-only Cypher query |
+| `relate-rca solve INC-0001 --store X` | Run the agent on one incident: verdict, evidence trail, ground-truth check |
+| `relate-rca demo --store X` | 2-minute arc: CHAOS → VILLAIN (RAG) → WARM-UP → HERO (graph agent) → MEMORY → RECEIPT |
+| `relate-rca eval --store X [--limit N]` | Score graph agent (cold/warm memory) vs naive RAG |
+| `relate-rca mirror` | Load the same world into a Neo4j Aura server |
+| `relate-rca mcp --store X` | Start stdio MCP server for editor/agent clients |
+| `relate-rca serve --store X --port 7860` | Start the live console UI |
 
-### Testing any `.rl` store
+Every subcommand takes `--store`; without it they honor `STORE_PATH`.
 
-Every subcommand takes `--store`; without it they honour the `STORE_PATH` environment
-variable (the UI server and the agent core read the same variable). To run the whole
-project against a different `.rl` - the committed judge store, your own repo ingest,
-or any Relate store a colleague sends you:
+## Live console (UI)
 
-```bash
-# one command at a time
-relate-rca solve OTEL-0001 --store data/real_repo.rl
-relate-rca demo  --store data/real_repo.rl
-relate-rca eval  --store /path/to/other.rl --limit 5
+The FastAPI + static SPA console (`server/`) gives an interactive investigation view over the same `.rl` store:
 
-# or set it once for everything, UI included
-export STORE_PATH=data/real_repo.rl
-relate-rca serve        # the console now opens the real-repo store
-```
+- **Graph tab:** service dependency graph (Cytoscape) with incident overlay, playback of the agent trace, incident panel, node drill-down (alerts/deploys/logs/cases for a service).
+- **Ingest tab:** paste/simulate PagerDuty, Datadog, or generic storm+deploy webhooks; import OTel / Docker Compose / GitHub payloads; optionally auto-diagnose on arrival.
+- **Trace tab:** inspect runs and step-by-step evidence (`TraceStep` messages, verdict, path, reasoning).
+- **Eval tab:** run the built-in eval from the UI and compare predictors.
+- **Cypher tab:** run read-only Cypher queries with presets (root causes, case memory, audit trace, blast radius, recent deploys).
+- **Human feedback:** confirm/override a verdict; confirmed cases become trusted memory.
+- **Postmortem:** generated Markdown postmortem for a run.
+- **60s Judge Tour:** built-in guided walkthrough button in the top bar.
 
-## Real-repo store - the 60-second judge check
-
-Two committed Relate stores ship in `data/`:
-
-- `data/incident_world.rl` - the synthetic world used for the **scored** eval (36 incidents with ground truth baked in: 30 standard + 6 adversarial silent-regression cases where cold memory fails and warm memory wins).
-- `data/real_repo.rl` - the **real-world proof**: built from the actual [open-telemetry/opentelemetry-demo](https://github.com/open-telemetry/opentelemetry-demo) repository. Same schema, same queries, same agent - real data:
-
-| what | source | scale in the committed store |
-| --- | --- | --- |
-| `(:Service)-[:CALLS]->` topology | the repo's layered compose files (`compose.yaml` + `compose.full.yaml` + `compose.observability.yaml` + `compose.agent.yaml`) | 32 services, 69 edges |
-| `(:Deploy)-[:SHIPPED]->` history | 25 real git commits; Renovate-style commits (`update src-quote`) are mapped to the matching service | 25 deploys on 11 services |
-| one `(:Incident)` + alerts + logs | sample OTLP trace (`data/real_repo_otlp_trace.json`) dated one minute after the real `src-quote` commit | incident `OTEL-0001` |
-| one recorded agent run | verdict + evidence edges (`BLAMED`, `ON_PATH`, `EVIDENCE_*`) | blames `quote`, cites the real commit `GH-2a20c644` |
-
-### Verify it in 60 seconds (no API key, no server)
-
-```bash
-pip install -e ".[dev]"             # one-time; puts `relate-rca` on your PATH
-
-# 1. instant overview: counts, blast radius, latest REAL deploys, incidents, recorded verdicts
-relate-rca inspect --store data/real_repo.rl
-
-# 2. one-shot Cypher, read-only - here, the recorded agent verdict and its evidence
-relate-rca query --store data/real_repo.rl \
-  --cypher "MATCH (r:Run)-[:BLAMED]->(s:Service) RETURN r.incident_id AS incident, s.name AS blamed, r.verdict_change_id AS change"
-
-# 3. run the agent live on the real incident (writes its evidence trail back into the same file)
-relate-rca solve OTEL-0001 --store data/real_repo.rl
-```
-
-No pip? The same three checks work straight from a source checkout:
-
-```bash
-python scripts/query_store.py --store data/real_repo.rl
-python scripts/query_store.py --store data/real_repo.rl \
-  --cypher "MATCH (r:Run)-[:BLAMED]->(s:Service) RETURN r.incident_id, s.name, r.verdict_change_id"
-
-# or plain Python - a .rl file IS the database (embedded, no server)
-python -c "import relate; db = relate.connect('data/real_repo.rl', read_only=True); print(db.execute('MATCH (s:Service) RETURN count(s) AS n').single()['n'])"
-```
-
-Expected: the recorded run blames `quote` and correlates real commit `GH-2a20c644` (`fix(deps): update src-quote (#4494)`) as the change in the window; the blast-radius query shows real dependents like `otel-collector` and `flagd`.
-
-### Run the agent on the real incident (UI)
+Run it against the real-repo store:
 
 ```bash
 relate-rca serve --store data/real_repo.rl
@@ -177,9 +203,33 @@ relate-rca serve --store data/real_repo.rl
 # Windows PowerShell: $env:STORE_PATH="data/real_repo.rl"
 ```
 
-Open http://localhost:7860, open incident `OTEL-0001`, run the agent, and watch the evidence trail (triage -> localize -> correlate -> verify) - then inspect the same trail via `POST /api/cypher` (read-only).
+Open the printed local URL (default http://localhost:3000; or set `--port` / `PORT`), select `OTEL-0001`, run the agent, and watch the evidence trail.
 
-### Build a .rl from any repo yourself
+## MCP server (Claude Code / Cursor)
+
+`relate-rca mcp` exposes the same graph over stdio JSON-RPC (MCP):
+
+| Tool | What it does |
+| --- | --- |
+| `diagnose_incident` | Run the RCA agent on an incident and return verdict + triage |
+| `get_blast_radius` | Walk upstream `CALLS*1..3` to list impacted services |
+| `recall_past_cases` | Query episodic `Case` memory from the `.rl` store |
+| `query_graph_cypher` | Run a read-only Cypher query |
+
+Example (Claude Code MCP config concept):
+
+```json
+{
+  "mcpServers": {
+    "relate-rca": {
+      "command": "relate-rca",
+      "args": ["mcp", "--store", "data/real_repo.rl"]
+    }
+  }
+}
+```
+
+## Build a `.rl` from any repo
 
 ```bash
 # snapshot ANY git repo - one command; compose file in the repo root is auto-detected
@@ -196,41 +246,58 @@ python scripts/ingest_real_repo.py --repo /tmp/otel-demo --service opentelemetry
 
 What each input becomes:
 
-- git commits -> `(:Deploy)-[:SHIPPED]->(:Service)` nodes (`--limit`, default 25; config-y commit messages get `risk=high`)
-- compose files -> `(:Service)-[:CALLS]->(:Service)` edges (long-form `depends_on` entries included)
-- OTLP JSON trace (`--otel`) -> runtime call-graph edges + one `(:Incident)` when error spans exist (`--incident-ts` pins its onset so the deploy-correlation window matches history)
+- Git commits → `(:Deploy)-[:SHIPPED]->(:Service)` (`--limit`, default 25; config-like commit messages get `risk=high`).
+- Compose files → `(:Service)-[:CALLS]->(:Service)` edges (long-form `depends_on` supported).
+- OTLP JSON trace (`--otel`) → runtime call-graph edges + one `(:Incident)` when error spans exist (`--incident-ts` pins onset so deploy-correlation matches history).
 
-Notes: `--fresh` rebuilds the output file from scratch; without it, re-runs MERGE into the existing store (idempotent - deploys dedupe on change id). Non-git directories are skipped with a warning, not an error. The sample trace is clearly a synthetic sample - only the service names and topology come from the upstream repo; a live incident has no ground truth, so the agent verdict (not an accuracy score) is the artifact.
+Notes: `--fresh` rebuilds the output file from scratch; without it, re-runs MERGE into the existing store (idempotent — deploys dedupe on change id). Non-git directories are skipped with a warning. The sample trace is a synthetic sample; only service names/topology come from the upstream repo. The old footgun (`--repo . --out data/real_repo.rl` from inside relate-rca) is refused with a clear error.
 
-> **Guard:** the old footgun (`--repo . --out data/real_repo.rl` from inside relate-rca, silently merging this repo's history over the judge artifact) is now refused with a clear error. Rebuilding the judge store legitimately - `--repo` pointing at an opentelemetry-demo checkout with `--fresh` - still works.
+## Evaluation
 
-## Deploying the CLI and the UI
+The synthetic world includes ground-truth incidents so accuracy is measurable, not vibes.
 
-**CLI (the `relate-rca` command):** it is a plain Python console entry point, so deployment
-is just packaging:
+**Benchmark:** 36 incidents total (30 standard + 6 adversarial silent-regression cases). The adversarial cases are designed so warm, verified memory helps.
 
-- **On your machine / a judge's machine:** clone the repo, then `pip install -e ".[dev]"` -
-  the command works from any directory; only `serve` and the `scripts/` delegations expect
-  the checkout to stay where it is.
-- **Single-tool install:** `pipx install -e .` (or `uv tool install -e .`) isolates the
-  CLI from your project environments.
-- **Publishing to PyPI:** `python -m build` + `twine upload dist/*` - `pyproject.toml`
-  already declares the entry point, so users would then just `pip install relate-rca`
-  and run `relate-rca` with no clone at all.
-- **CI:** the GitHub Actions workflow installs, builds a store, and runs the eval on every push.
+**Committed results (`data/eval_results/`):**
 
-**UI (the console):**
+| Predictor | n | Service accuracy | Change accuracy | Mean steps | s/incident |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `graph-agent(heuristic)` (cold) | 10 | 100.0% | 100.0% | 6.0 | 0.011 |
+| `graph-agent(heuristic)` (warm, verified memory) | 10 | 100.0% | 100.0% | 6.0 | 0.019 |
+| `naive-rag` | 36 | 22.2% | 0.0% | 0.0 | 0.001 |
 
-- **Docker:** `docker build -t relate-rca . && docker run -p 7860:7860 relate-rca`
-  (the image builds the world and runs eval during build).
-- **Render:** `render.yaml` deploys the console as a web service; set `STORE_PATH` to
-  choose which committed store it opens (`data/real_repo.rl` for the judge-facing demo).
+Reproduce:
+
+```bash
+relate-rca eval --store data/incident_world.rl
+# or: python scripts/run_eval.py
+```
+
+The eval also simulates the human feedback loop: correct diagnoses are auto-verified into trusted memory; wrong ones remain unverified so they cannot poison later incidents.
+
+## API
+
+The SPA uses same-origin APIs (interactive docs: `/api/docs`).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/world`, `/api/graph`, `/api/incidents` | World summary, topology, incident list |
+| `GET /api/incident/{id}` | Incident detail (alerts, logs, deploys, runs, case) |
+| `POST /api/agent/run/{incident_id}` | Run the RCA agent |
+| `POST /api/agent/reset-memory` | Clear case memory |
+| `GET /api/runs`, `/api/run/{run_id}` | Run history and run detail |
+| `POST /api/ingest/webhook`, `/api/ingest/simulate/{kind}` | Ingest live payloads (PagerDuty/Datadog/storm) |
+| `POST /api/import/{otel\|compose\|github}` | Import engineering artifacts |
+| `POST /api/cypher` | Read-only Cypher query |
+| `POST /api/eval/run`, `GET /api/eval/results` | Run/read evaluation |
+| `POST /api/feedback/{incident_id}` | Confirm/override verdict (human-in-the-loop) |
+| `GET /api/health` | Health/readiness |
 
 ## LLM mode (optional)
 
-By default the agent runs with the deterministic heuristic brain (no API key required).
+By default the agent runs with the **deterministic heuristic brain** — no API key, no cost, fully reproducible.
 
-To use an OpenAI-compatible chat model, set:
+To use an OpenAI-compatible chat model:
 
 ```bash
 export LLM_PROVIDER=openai
@@ -238,33 +305,48 @@ export OPENAI_API_KEY=...
 export OPENAI_MODEL=gpt-4o-mini   # optional
 ```
 
-On Windows PowerShell use `$env:NAME="value"`.
+Windows PowerShell:
 
-## Docker
+```powershell
+$env:LLM_PROVIDER="openai"
+$env:OPENAI_API_KEY="..."
+$env:OPENAI_MODEL="gpt-4o-mini"
+```
+
+## Docker / deploy
 
 ```bash
 docker build -t relate-rca .
 docker run -p 7860:7860 relate-rca
 ```
 
-The image builds the world and runs eval during build (see `Dockerfile`).
+The image builds the world and runs eval during build (see `Dockerfile`). For Render, `render.yaml` deploys the console as a web service; set `STORE_PATH` to choose which committed store it opens (e.g. `data/real_repo.rl` for the judge-facing demo).
 
-## API
+## Project layout
 
-The SPA uses same-origin APIs. Key endpoints:
+```text
+server/            FastAPI app + static SPA (live console)
+rca_agent/
+  agent/           LangGraph RCA agent (heuristic/LLM), prompts, postmortem
+  baseline/        naive keyword RAG baseline
+  evals/           evaluation harness
+  store/           Relate graph access layer
+  ingest.py        webhook normalization (PagerDuty/Datadog/generic)
+  importers.py     OTel / Docker Compose / GitHub importers
+  mcp_server.py    stdio MCP server
+  schema.py        domain models
+scripts/           build world, ingest real repos, query, demo, eval, mirror
+data/              committed .rl stores + eval results
+tests/             pytest suite
+```
 
-- `GET /api/world`, `GET /api/graph`, `GET /api/incidents`
-- `POST /api/agent/run/{incident_id}`
-- `POST /api/ingest/webhook`, `POST /api/ingest/simulate/{kind}`
-- `POST /api/import/{otel|compose|github}`
-- `POST /api/cypher` (read-only)
-- `POST /api/eval/run`, `GET /api/eval/results`
-- `POST /api/feedback/{incident_id}`
-
-Interactive docs: `/api/docs`.
-
-## Notes
+## Notes / limitations
 
 - The Relate store is embedded and thread-affine; the server uses a single store connection on the app event loop.
-- Ground truth is stored for synthetic incidents; ingested live incidents have no ground truth (the agent verdict is stored on the run).
+- Ground truth is stored for synthetic incidents. Ingested/live incidents have no baked ground truth — the agent verdict and evidence trail are the artifact (and humans can confirm/override).
+- The real-repo demo trace (`data/real_repo_otlp_trace.json`) is a synthetic OTLP sample used to create a realistic incident; service names/topology and deploy history come from the real upstream repo.
 - Read-only Cypher blocks write operations.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
