@@ -106,15 +106,14 @@ async function loadGraph() {
       {
         selector: "node",
         style: {
-          width: 24, height: 24,
+          width: 20, height: 20,
           "background-color": "#1e293b",
-          "border-width": 2.2, "border-color": "#475569",
+          "border-width": 1.8, "border-color": "#475569",
           label: "data(id)",
-          color: "#dbe4f0", "font-size": 10.5, "font-family": "Inter, sans-serif",
-          "text-valign": "bottom", "text-margin-y": 9,
-          "text-background-color": "#0d121c", "text-background-opacity": 0.75,
-          "text-background-padding": 2, "text-background-shape": "roundrectangle",
-          underlayColor: "#38bdf8", underlayOpacity: 0.08, underlayPadding: 4,
+          color: "#94a3b8", "font-size": 10, "font-family": "Inter, sans-serif",
+          "text-valign": "bottom", "text-margin-y": 7,
+          "text-background-color": "#0d121c", "text-background-opacity": 0.0,
+          underlayOpacity: 0,
         },
       },
       {
@@ -124,8 +123,8 @@ async function loadGraph() {
       {
         selector: "node.alerting",
         style: {
-          "border-color": "#f59e0b", "border-width": 3.4,
-          underlayColor: "#f59e0b", underlayOpacity: 0.5, underlayPadding: 10,
+          "background-color": "#78350f", "border-color": "#f59e0b", "border-width": 2.6,
+          color: "#fde68a", underlayOpacity: 0,
         },
       },
       {
@@ -138,17 +137,15 @@ async function loadGraph() {
       {
         selector: "node.path",
         style: {
-          "background-color": "#0e4a6e", "border-width": 2.6, "border-color": "#38bdf8",
-          underlayColor: "#38bdf8", underlayOpacity: 0.45, underlayPadding: 10,
-          color: "#e0f2fe",
+          "background-color": "#0e4a6e", "border-width": 2.2, "border-color": "#38bdf8",
+          underlayOpacity: 0, color: "#e8eef8",
         },
       },
       {
         selector: "node.root",
         style: {
-          width: 34, height: 34, "background-color": "#991b1b", "border-width": 2.8, "border-color": "#ef4444",
-          underlayColor: "#ef4444", underlayOpacity: 0.55, underlayPadding: 16,
-          color: "#fecaca", "font-weight": 700,
+          width: 28, height: 28, "background-color": "#991b1b", "border-width": 2.6, "border-color": "#ef4444",
+          underlayOpacity: 0, color: "#fecaca", "font-weight": 700,
         },
       },
       {
@@ -158,17 +155,16 @@ async function loadGraph() {
       {
         selector: "edge",
         style: {
-          width: 1.4, "line-color": "#2d3a52",
+          width: 1.1, "line-color": "#2d3a52",
           "target-arrow-color": "#2d3a52", "target-arrow-shape": "triangle",
-          "arrow-scale": 0.75, "curve-style": "bezier", opacity: 0.65,
+          "arrow-scale": 0.65, "curve-style": "bezier", opacity: 0.65,
         },
       },
       {
         selector: "edge.pathEdge",
         style: {
-          width: 3.2, "line-color": "#38bdf8", "target-arrow-color": "#38bdf8",
-          "arrow-scale": 1.05, opacity: 1,
-          underlayColor: "#38bdf8", underlayOpacity: 0.28, underlayPadding: 4,
+          width: 2.4, "line-color": "#38bdf8", "target-arrow-color": "#38bdf8",
+          "arrow-scale": 0.9, opacity: 1, underlayOpacity: 0,
         },
       },
       { selector: "edge.dim", style: { opacity: 0.06 } },
