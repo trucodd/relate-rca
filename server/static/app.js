@@ -28,8 +28,11 @@ async function api(path, opts = {}) {
     try { msg = (await res.json()).detail || msg; } catch { /* keep */ }
     throw new Error(msg);
   }
-  return res.json();
+  const json = await res.json();
+  return Object.assign(json, { __status: res.status });
 }
+
+let verifiedCount = 0;   // human-verified Case confirmations this session (stat bar)
 
 function toast(msg, kind = "") {
   const el = $("toast");
@@ -70,7 +73,7 @@ function renderStatChips() {
     chip(c.incidents, "incidents") +
     chip(c.alerts, "alerts") +
     chip(c.log_lines, "logs") +
-    `<div class="stat-chip memory"><b>${c.cases}</b><span>Memory: Active (${c.cases} cases)</span></div>`;
+    `<div class="stat-chip memory"><span>Memory: Active (${c.cases} cases${verifiedCount ? ` · ${verifiedCount} verified` : ""})</span></div>`;
 }
 
 async function loadWorld() {
@@ -106,11 +109,11 @@ async function loadGraph() {
       {
         selector: "node",
         style: {
-          width: 20, height: 20,
+          width: 24, height: 24,
           "background-color": "#1e293b",
-          "border-width": 1.8, "border-color": "#475569",
+          "border-width": 2, "border-color": "#475569",
           label: "data(id)",
-          color: "#94a3b8", "font-size": 10, "font-family": "Inter, sans-serif",
+          color: "#94a3b8", "font-size": 10.5, "font-family": "Inter, sans-serif",
           "text-valign": "bottom", "text-margin-y": 7,
           "text-background-color": "#0d121c", "text-background-opacity": 0.0,
           underlayOpacity: 0,
@@ -118,7 +121,7 @@ async function loadGraph() {
       },
       {
         selector: "node.external",
-        style: { width: 18, height: 18, "background-color": "#172033", "border-color": "#475569" },
+        style: { width: 21, height: 21, "background-color": "#172033", "border-color": "#475569" },
       },
       {
         selector: "node.alerting",
@@ -144,7 +147,7 @@ async function loadGraph() {
       {
         selector: "node.root",
         style: {
-          width: 28, height: 28, "background-color": "#991b1b", "border-width": 2.6, "border-color": "#ef4444",
+          width: 32, height: 32, "background-color": "#991b1b", "border-width": 2.6, "border-color": "#ef4444",
           underlayOpacity: 0, color: "#fecaca", "font-weight": 700,
         },
       },
@@ -189,7 +192,8 @@ async function loadIncidents() {
   sel.innerHTML = state.incidents.map((i) => {
     const live = i.source ? " · live" : "";
     const mark = i.showcase ? " ★" : "";
-    return `<option value="${esc(i.incident_id)}">${esc(i.incident_id)}${mark}${live}</option>`;
+    const title = i.title || (i.showcase && !i.source ? "Paging Alert Storm" : "");
+    return `<option value="${esc(i.incident_id)}">${esc(i.incident_id)}${mark}${title ? " " + esc(title) : ""}${live}</option>`;
   }).join("");
   const showcase = state.incidents.find((i) => i.showcase) || state.incidents[0];
   if (showcase) { sel.value = showcase.incident_id; await selectIncident(showcase.incident_id); }
@@ -208,6 +212,11 @@ async function selectIncident(iid) {
   state.run = null;
   stopPlayback();
   resetCyVisual();
+  // the playback-bar strip always shows the evidence-path query of the
+  // selected incident (click it to open it in the Cypher Explorer)
+  $("cypherBox").textContent =
+    `MATCH (i:Incident {incident_id:'${iid}'})-[:HAS_ALERT]->(a)-[:ON]->(s)<-[:CALLS*1..3]-(root)<-[:SHIPPED]-(:Deploy) RETURN DISTINCT root.name, s.name LIMIT 6`;
+  $("pmInline")?.classList.add("hidden");
   const inc = state.detail.incident;
   const live = !!inc.source;
   $("incTitle").textContent = live && inc.title ? `${iid}: ${inc.title}` : `${iid}: Paging Alert Storm`;
@@ -245,8 +254,8 @@ function renderVerdict(run) {
   const el = $("incVerdict");
   const fb = $("feedbackActions");
   if (!run || !run.verdict || !run.verdict.root_cause_service) {
-    el.className = "verdict";
-    el.textContent = "No agent verdict yet — run the agent.";
+    el.className = "verdict hidden";
+    el.innerHTML = "";
     if (fb) fb.classList.add("hidden");
     return;
   }
@@ -255,21 +264,24 @@ function renderVerdict(run) {
   if (pmBtn) pmBtn.classList.toggle("hidden", !(run && run.postmortem_md));
   const v = run.verdict;
   const gt = (state.detail.incident.ground_truth || {}).root_cause_service;
-  const base = `Agent: ${v.root_cause_service} via ${v.change_id || "N/A"} (conf ${Math.round((v.confidence || 0) * 100)}%) · run ${run.run_id}`;
-  let statusLine = base;
-  if (!gt) {
-    el.className = "verdict live";
-    statusLine += " · ground truth unknown (live incident)";
-  } else if (gt === v.root_cause_service) {
-    el.className = "verdict ok";
-    statusLine += " · OK matches ground truth";
-  } else {
-    el.className = "verdict bad";
-    statusLine += ` · ✗ ground truth says ${gt}`;
+  const conf = Math.round((v.confidence || 0) * 100);
+  let statusCls = "live";
+  let statusTxt = "ground truth unknown (live incident)";
+  if (gt) {
+    if (gt === v.root_cause_service) { statusCls = "ok"; statusTxt = "OK — matches ground truth"; }
+    else { statusCls = "bad"; statusTxt = `✗ ground truth says ${gt}`; }
   }
-  const blast = (v.blast_radius || []).length ? `<div class="muted small" style="margin-top:4px"><b>Blast radius:</b> ${esc(v.blast_radius.join(", "))}</div>` : "";
-  const rem = v.remediation ? `<div class="muted small" style="margin-top:3px"><b>Remediation:</b> ${esc(v.remediation)}</div>` : "";
-  el.innerHTML = `<div>${esc(statusLine)}</div>${blast}${rem}`;
+  const elapsed = run.elapsed_s != null ? ` · completed in ${Number(run.elapsed_s).toFixed(2)}s` : "";
+  const blast = (v.blast_radius || []).length
+    ? `<div class="v-blast"><span class="v-blast-label">Blast Radius (${v.blast_radius.length} services):</span>${esc(v.blast_radius.join(", "))}</div>`
+    : "";
+  const rem = v.remediation ? `<div class="v-rem"><b>Remediation:</b> ${esc(v.remediation)}</div>` : "";
+  el.className = `verdict ${statusCls}`;
+  el.innerHTML = `
+    <div class="v-run">${esc(run.run_id)}${esc(elapsed)}</div>
+    <div class="v-main">${esc(v.root_cause_service)} via ${esc(v.change_id || "N/A")} (conf ${conf}%)</div>
+    <div class="v-status ${statusCls}">${esc(statusTxt)}</div>
+    ${blast}${rem}`;
 }
 
 /* ---------------- graph visuals ---------------- */
@@ -362,14 +374,13 @@ function flashMemoryChip() {
 
 function showPhase(step, idx, total) {
   $("phaseMsg").textContent = `[${idx + 1}/${total}] ${step.node}: ${step.message}`;
-  const cyph = PHASE_CYPHER(state.current)[step.node];
-  if (cyph) $("cypherBox").textContent = cyph;
   $("playLabel").textContent = `${step.node} · step ${idx + 1}/${total}`;
+  $("playLabel").classList.add("live");
 }
 
 function playStepAt(idx) {
   const p = state.playback;
-  if (idx >= p.steps.length) { stopPlayback(); $("playLabel").textContent = "done"; return; }
+  if (idx >= p.steps.length) { stopPlayback(); $("playLabel").textContent = "done"; $("playLabel").classList.remove("live"); return; }
   p.idx = idx;
   const step = p.steps[idx];
   try { step.apply(); } catch (e) { console.warn(e); }
@@ -402,7 +413,8 @@ function stopPlayback() {
   pause();
   state.playback.idx = -1;
   state.playback.steps = [];
-  $("playLabel").textContent = "idle";
+  $("playLabel").textContent = "ready · 6-stage LangGraph";
+  $("playLabel").classList.remove("live");
 }
 
 function stepForward() {
@@ -425,6 +437,7 @@ async function runAgent() {
     if (state.world.counts.cases >= 0) $("statChips").innerHTML = $("statChips").innerHTML; // refresh done above
     state.playback.steps = buildPlaybackSteps(run);
     state.playback.idx = -1;
+    $("pmInline")?.classList.add("hidden");
     play();
     renderVerdict(run);
     toast(`Run ${run.run_id} complete in ${run.elapsed_s.toFixed(2)}s — audit trail written to the store`, "ok");
@@ -513,9 +526,10 @@ async function simulate(kind) {
 async function ingestCall(url, body) {
   $("sendWebhook") && ($("sendWebhook").disabled = true);
   $("ingestResult").innerHTML = '<span class="muted">ingesting...</span>';
+  const t0 = performance.now();
   try {
     const res = await api(url, { method: "POST", body: body ? JSON.stringify(body) : undefined });
-    renderIngestResponse(res);
+    renderIngestResponse(res, (performance.now() - t0) / 1000);
     // Refresh store/graph state first, but never let a secondary refresh
     // failure hide the successful ingest or skip the ingested-incidents list.
     try {
@@ -535,29 +549,27 @@ async function ingestCall(url, body) {
   }
 }
 
-function renderIngestResponse(res) {
+function renderIngestResponse(res, elapsed) {
   const v = res.verdict;
-  let html = `
-    <div class="verdict-card">
-      <h4>Ingested → ${esc(res.source_format)}</h4>
-      <div><b>${esc(res.incident_id)}</b> — ${esc(res.title || "")} <span class="badge ${esc(res.severity)}">${esc(res.severity)}</span></div>
-      <div class="muted small">${res.ingested.n_alerts} alert node(s) written · ${res.ingested.new_deploys.length} new deploy(s) · onset ${esc(res.onset_ts)}</div>
+  const st = res.__status ?? 200;
+  const secs = elapsed != null ? `${elapsed.toFixed(2)}s` : "";
+  const diagnosed = !!(v && v.root_cause_service);
+  const line1 = diagnosed
+    ? `${st} Created · Ingested ${esc(res.incident_id)} &amp; auto-diagnosed in ${secs}`
+    : `${st} Created · Ingested ${esc(res.incident_id)} (stored)`;
+  const line2 = diagnosed
+    ? `Root Cause: ${esc(v.root_cause_service)} · Blast Radius: ${(v.blast_radius || []).length} upstream/downstream nodes`
+    : `${res.ingested.n_alerts} alert node(s) written · ${res.ingested.new_deploys.length} new deploy(s)`;
+  $("ingestResult").innerHTML = `
+    <div class="ingest-box">
+      <div class="ingest-line1">${line1}</div>
+      <div class="ingest-line2">${line2}</div>
+      <div class="ingest-dim">${esc(res.source_format)} · ${esc(res.severity)} · onset ${esc(res.onset_ts)}</div>
+      <div class="row-gap ing-actions">
+        <button class="btn ghost small-btn" id="openInGraph">Open in Graph</button>
+        <button class="btn ghost small-btn" id="openInTrace">View audit trail</button>
+      </div>
     </div>`;
-  if (v && v.root_cause_service) {
-    html += `
-    <div class="verdict-card">
-      <h4>Auto-diagnosis (run ${esc(res.run_id)})</h4>
-      <div class="path-chips">${(v.evidence_path || []).map((n, i, arr) =>
-        `<span class="path-chip${i === arr.length - 1 ? " root" : ""}">${esc(n)}</span>${i < arr.length - 1 ? '<span class="path-chip arrow">→</span>' : ""}`).join("")}</div>
-      <div class="reasoning">${esc(v.reasoning || "")}</div>
-    </div>`;
-  }
-  html += `
-    <div class="row-gap">
-      <button class="btn primary" id="openInGraph">◉ Open in Graph</button>
-      <button class="btn" id="openInTrace">☰ View audit trail</button>
-    </div>`;
-  $("ingestResult").innerHTML = html;
   $("openInGraph").addEventListener("click", async () => {
     document.querySelector('#tabs [data-tab="graph"]').click();
     await selectIncident(res.incident_id);
@@ -626,6 +638,7 @@ async function refreshTraceRuns() {
   };
   if (runs.length) await showRun(runs[0].run_id);
   else {
+    $("traceTitle").textContent = "Audit Runs";
     $("traceTimeline").innerHTML = '<span class="muted">no runs — run the agent on the Graph tab</span>';
     $("traceVerdict").textContent = "";
     $("tracePath").innerHTML = "";
@@ -636,7 +649,8 @@ async function refreshTraceRuns() {
 async function showRun(runId) {
   const data = await api(`/api/run/${runId}`);
   const run = data.run;
-  const badge = (node) => `<span class="tl-dot c-${esc(node)}">${esc(node[0].toUpperCase())}</span>`;
+  $("traceTitle").textContent =
+    `Audit Run: ${run.run_id} (${run.incident_id || "?"}) · ${run.elapsed_s}s · ${(run.steps || []).length} TraceSteps written to Relate`;
   $("traceVerdict").className = `verdict ${run.incident_id && run.verdict_service ? "live" : ""}`;
   $("traceVerdict").innerHTML =
     `<b>${esc(run.run_id)}</b> · brain ${esc(run.brain)} · trigger ${esc(run.trigger)} · ${run.elapsed_s}s<br>` +
@@ -645,13 +659,16 @@ async function showRun(runId) {
   $("tracePath").innerHTML = path.map((n, i) =>
     `<span class="path-chip${i === path.length - 1 ? " root" : ""}">${esc(n)}</span>${i < path.length - 1 ? '<span class="path-chip arrow">→</span>' : ""}`).join("");
   $("traceReasoning").textContent = run.reasoning || "";
-  $("traceTimeline").innerHTML = (run.steps || []).map((s) => `
+  const steps = run.steps || [];
+  $("traceTimeline").innerHTML = steps.map((s, i) => `
     <div class="tl-step">
-      ${badge(s.node)}
-      <div class="tl-node">${esc(s.node)}</div>
-      <div class="tl-msg">${esc(s.message)}</div>
-      ${(s.tool_calls || []).length ? `<div class="tl-tools">${s.tool_calls.map((t) => `<span class="tl-tool">${esc(t)}</span>`).join("")}</div>` : ""}
-      <details><summary>detail JSON</summary><pre>${esc(JSON.stringify(s.detail || {}, null, 2))}</pre></details>
+      <span class="tl-badge">${i + 1}. ${esc(s.node)}</span>
+      ${i === steps.length - 1 && run.elapsed_s != null ? `<span class="tl-time">${Number(run.elapsed_s).toFixed(2)}s</span>` : ""}
+      <div class="tl-body">
+        <div class="tl-msg">${esc(s.message)}</div>
+        ${(s.tool_calls || []).length ? `<div class="tl-tools">${s.tool_calls.map((t) => `<span class="tl-tool">${esc(t)}</span>`).join("")}</div>` : ""}
+        <details><summary>detail JSON</summary><pre>${esc(JSON.stringify(s.detail || {}, null, 2))}</pre></details>
+      </div>
     </div>`).join("");
   $("traceCypher").textContent =
     `MATCH (t:TraceStep)-[:STEP_IN]->(r:Run {run_id:'${runId}'}) RETURN t.idx, t.node, t.message ORDER BY t.idx`;
@@ -703,15 +720,26 @@ async function loadEvalResults() {
     body.innerHTML = '<tr><td colspan="6" class="muted">no saved eval runs yet — click “Run full eval”</td></tr>';
     bars.innerHTML = "";
     $("evalRowsBody").innerHTML = "";
+    $("tkMain").textContent = "Run the eval to compare the graph agent against naive keyword RAG.";
     return;
   }
+  const kindOf = (file) => {
+    const f = (file || "").toLowerCase();
+    return f.includes("warm") ? "warm" : f.includes("cold") ? "cold" : "rag";
+  };
+  const kindOrder = { rag: 0, cold: 1, warm: 2 };   // video order: baseline, cold, warm
+  results.sort((a, b) => (kindOrder[kindOf(a.file)] ?? 3) - (kindOrder[kindOf(b.file)] ?? 3));
   body.innerHTML = results.map(({ file, summary }) => {
-    const tag = file.replace("eval_", "").replace(".json", "");
+    const kind = kindOf(file);
+    const name = kind === "warm" ? "Graph Agent (Memory Warm · Verified)"
+      : kind === "cold" ? "Graph Agent (Memory Cold)"
+      : /rag|naive/.test(file.toLowerCase()) ? "Naive Keyword RAG (Baseline)"
+      : esc(summary.predictor);
     const meanSteps = Number(summary.mean_steps ?? summary.mean_tool_calls ?? 0);
-    return `<tr><td><span class="tag">${esc(tag)}</span>${esc(summary.predictor)}</td><td>${summary.n}</td>
-      <td><b>${Math.round(summary.service_accuracy * 100)}%</b></td>
-      <td>${Math.round(summary.change_accuracy * 100)}%</td>
-      <td>${meanSteps.toFixed(1)}</td><td>${summary.mean_seconds.toFixed(2)}</td></tr>`;
+    return `<tr class="row-${kind}"><td>${name}</td><td>${summary.n}</td>
+      <td><b>${(summary.service_accuracy * 100).toFixed(1)}%</b></td>
+      <td><b>${(summary.change_accuracy * 100).toFixed(1)}%</b></td>
+      <td>${meanSteps.toFixed(1)}</td><td>${Number(summary.mean_seconds).toFixed(2)}s</td></tr>`;
   }).join("");
   const colored = ["#22d3ee", "#8b5cf6", "#f85560"];
   bars.innerHTML = results.map(({ summary }, i) =>
@@ -721,6 +749,15 @@ async function loadEvalResults() {
     <tr><td>${esc(r.incident_id)}</td><td>${esc(r.predicted_service)}</td>
     <td>${esc(r.ground_truth_service)}</td><td>${r.change_correct ? "OK matched" : "✗"}</td>
     <td class="${r.service_correct ? "ok" : "miss"}">${r.service_correct ? "OK" : "✗"}</td></tr>`).join("");
+  const rag = results.find((r) => /rag|naive/.test(r.file.toLowerCase()));
+  const warmRes = results.find((r) => r.file.toLowerCase().includes("warm"));
+  if (rag && warmRes) {
+    const diff = ((warmRes.summary.service_accuracy - rag.summary.service_accuracy) * 100).toFixed(1);
+    $("tkMain").textContent = `Key Takeaway: Graph topology + human-verified Case memory beats flat RAG by +${diff}% Recall@1`;
+  } else {
+    $("tkMain").textContent = "Run the eval to compare the graph agent against naive keyword RAG.";
+  }
+  $("tkSub").textContent = `Every prediction is backed by (:TraceStep)-[:STEP_IN]->(:Run) evidence inside ${state.world?.store_path || "data/incident_world.rl"}.`;
 }
 
 function wireSplitter() {
@@ -783,6 +820,9 @@ async function init() {
       const r = await api("/api/agent/reset-memory", { method: "POST" });
       state.world.counts = r.counts;
       state.cases = [];
+      verifiedCount = 0;
+      const cb = $("confirmVerdictBtn");
+      if (cb) { cb.textContent = "Confirm"; cb.classList.remove("verified"); }
       renderStatChips();
       toast(`Memory cleared — ${r.removed_cases} case(s) removed`, "ok");
     } catch (e) { toast(e.message, "err"); }
@@ -821,6 +861,12 @@ async function sendFeedback(confirmed) {
       body: JSON.stringify({ confirmed, corrected_service: corrected.trim(), note: confirmed ? "Confirmed in UI" : "Overridden in UI" }),
     });
     state.world.counts = r.counts;
+    if (confirmed && r.feedback && r.feedback.human_verified) verifiedCount += 1;
+    const cb = $("confirmVerdictBtn");
+    if (cb) {
+      cb.textContent = confirmed ? "Verified ✓" : "Confirm";
+      cb.classList.toggle("verified", !!confirmed);
+    }
     renderStatChips();
     toast(confirmed ? `Confirmed verdict for ${iid} in Case memory` : `Updated ${iid} memory -> ${corrected.trim()}`, "ok");
   } catch (e) { toast(e.message, "err"); }
@@ -856,7 +902,7 @@ async function runImport() {
     await loadGraph();
     if (r.incident_id) await loadIncidents();
     await refreshIngestedList();
-    $("importResult").innerHTML = `<pre>${esc(JSON.stringify(r, null, 2))}</pre>`;
+    $("importResult").innerHTML = `<pre class="import-pre">${esc(JSON.stringify(r, null, 2))}</pre>`;
     toast(`Imported ${_activeImportKind} into Relate store`, "ok");
   } catch (e) { toast(e.message, "err"); }
 }
@@ -866,19 +912,25 @@ async function runCypher() {
   const q = $("cypherInput").value.trim();
   if (!q) return;
   try {
+    const t0 = performance.now();
     const r = await api("/api/cypher", { method: "POST", body: JSON.stringify({ query: q }) });
-    $("cypherMeta").textContent = `${r.count} row(s)${r.truncated ? " (truncated to 100)" : ""}`;
-    if (!r.rows.length) {
-      $("cypherHead").innerHTML = "";
-      $("cypherBody").innerHTML = '<tr><td class="muted">0 rows returned</td></tr>';
-      return;
-    }
+    const ms = (performance.now() - t0).toFixed(1);
+    $("cypherMeta").textContent =
+      `${r.count} rows returned in ${ms} ms (read-only Relate Cypher)${r.truncated ? " — truncated to 100" : ""}`;
+    const n = r.columns.length;
+    const grid = n > 1 ? `minmax(150px, 380px) repeat(${n - 1}, minmax(0, 1fr))` : "1fr";
+    $("cypherRows").innerHTML = r.rows.map((row) =>
+      `<div class="cy-row" style="grid-template-columns:${grid}">${r.columns.map((c, i) =>
+        `<span class="${i === 0 ? "cy-val" : "cy-dim"}">${esc(typeof row[c] === "object" ? JSON.stringify(row[c]) : String(row[c] ?? ""))}</span>`).join("")}</div>`
+    ).join("");
+    // legacy table stays in sync (hidden; kept for compatibility)
     $("cypherHead").innerHTML = `<tr>${r.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>`;
     $("cypherBody").innerHTML = r.rows.map((row) =>
       `<tr>${r.columns.map((c) => `<td>${esc(typeof row[c] === "object" ? JSON.stringify(row[c]) : String(row[c] ?? ""))}</td>`).join("")}</tr>`
     ).join("");
   } catch (e) {
     $("cypherMeta").textContent = `Error: ${e.message}`;
+    $("cypherRows").innerHTML = "";
     toast(e.message, "err");
   }
 }
@@ -945,7 +997,11 @@ function wireUpgrades() {
   );
   $("runImportBtn")?.addEventListener("click", runImport);
   document.querySelectorAll("#cypherPresets button").forEach((b) =>
-    b.addEventListener("click", () => { $("cypherInput").value = b.dataset.q; runCypher(); })
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#cypherPresets button").forEach((x) => x.classList.toggle("active", x === b));
+      $("cypherInput").value = b.dataset.q;
+      runCypher();
+    })
   );
   $("runCypherBtn")?.addEventListener("click", runCypher);
   $("judgeTourBtn")?.addEventListener("click", () => advanceTour(0));
@@ -983,8 +1039,15 @@ $("cypherBox")?.addEventListener("click", () => {
 $("viewPostmortemBtn")?.addEventListener("click", () => {
   const md = (state.run && state.run.postmortem_md) || "";
   if (!md) return toast("Run the agent first to generate a postmortem.", "err");
-  $("pmContent").textContent = md;
-  $("pmModal").classList.remove("hidden");
+  $("pmInlineTitle").textContent = `Auto-Generated Postmortem (${state.current || ""})`;
+  $("pmInlinePre").textContent = md;
+  $("pmInline").classList.remove("hidden");
+});
+$("pmCopyBtn")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("pmInlinePre").textContent || "");
+    toast("Postmortem Markdown copied", "ok");
+  } catch { toast("Copy failed — select text manually", "err"); }
 });
 $("closePmBtn")?.addEventListener("click", () => $("pmModal").classList.add("hidden"));
 $("copyPmBtn")?.addEventListener("click", async () => {

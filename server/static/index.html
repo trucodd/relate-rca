@@ -59,7 +59,7 @@
               <button id="pauseBtn" title="pause">||</button>
               <button id="stepBtn" title="next step">>|</button>
               <button id="fitBtn" title="fit graph to view">[ ]</button>
-              <span class="play-label" id="playLabel">idle</span>
+              <span class="play-label" id="playLabel">ready · 6-stage LangGraph</span>
             </div>
             <div class="cypher" id="cypherBox" title="Click to run in Cypher Explorer" style="cursor:pointer">MATCH (i:Incident)-[:ROOT_CAUSE]->(s) RETURN i.incident_id, s.name</div>
           </div>
@@ -73,17 +73,24 @@
           <div class="card-label">INCIDENT</div>
           <select id="incidentSelect" title="select incident"></select>
           <h3 id="incTitle">—</h3>
-          <div class="kv"><span>Impact</span><b id="incImpact">—</b></div>
-          <div class="kv"><span>Root cause</span><b id="incRoot">—</b></div>
-          <div class="verdict" id="incVerdict"></div>
+          <div class="kv"><span class="amber">Impact:</span><b id="incImpact">—</b></div>
+          <div class="kv"><span>Ground truth:</span><b id="incRoot">—</b></div>
+          <div class="verdict hidden" id="incVerdict"></div>
           <div class="card-actions">
             <button id="runAgent" class="btn primary">> Run agent</button>
             <button id="resetMemory" class="btn ghost">Reset memory</button>
           </div>
           <div class="card-actions hidden" id="feedbackActions">
-            <button id="confirmVerdictBtn" class="btn ghost small-btn">Confirm</button>
-            <button id="correctVerdictBtn" class="btn ghost small-btn">Override</button>
-            <button id="viewPostmortemBtn" class="btn ghost small-btn hidden">Postmortem</button>
+            <button id="confirmVerdictBtn" class="btn ghost">Confirm</button>
+            <button id="correctVerdictBtn" class="btn ghost">Override</button>
+            <button id="viewPostmortemBtn" class="btn ghost hidden">Postmortem</button>
+          </div>
+          <div class="pm-inline hidden" id="pmInline">
+            <div class="row-between">
+              <div class="pm-inline-title" id="pmInlineTitle">Auto-Generated Postmortem</div>
+              <button id="pmCopyBtn" class="btn ghost small-btn">Copy</button>
+            </div>
+            <pre id="pmInlinePre" class="pm-inline-pre"></pre>
           </div>
           <div class="phase-msg" id="phaseMsg">pick an incident, then run the agent</div>
         </aside>
@@ -102,20 +109,14 @@
           <div class="np-section"><h4>Agent memory (cases blaming this service)</h4><div id="npCases" class="np-list"></div></div>
         </aside>
       </div>
-
-      <footer class="statbar">
-        <div class="chips" id="statChips"></div>
-      </footer>
     </section>
 
     <!-- ============ INGEST ============ -->
     <section id="tab-ingest" class="tab">
       <div class="cols">
         <div class="col">
-          <div class="panel">
-            <h2>Live alert ingestion</h2>
-            <p class="muted">Webhooks land in the <b>same</b> Relate store as graph nodes — then the agent diagnoses them automatically. No canned data, no second database.</p>
-            <div class="code-box">POST /api/ingest/webhook?source=auto&amp;auto_diagnose=true</div>
+          <div class="panel" style="flex:1 1 auto">
+            <h2>Live Alert Ingestion (POST /api/ingest/webhook)</h2>
             <div class="fmt-row" id="fmtRow">
               <button data-fmt="pagerduty" class="btn fmt">PagerDuty v2</button>
               <button data-fmt="datadog" class="btn fmt">Datadog</button>
@@ -124,116 +125,111 @@
             <textarea id="payloadBox" spellcheck="false"></textarea>
             <div class="row-gap">
               <label class="check"><input type="checkbox" id="autoDiag" checked /> auto-diagnose on arrival</label>
-              <button id="sendWebhook" class="btn primary">^ Send webhook</button>
             </div>
             <div class="row-gap">
               <button class="btn sim" data-sim="pagerduty">Simulate PagerDuty page</button>
-              <button class="btn sim" data-sim="datadog">Simulate Datadog alert</button>
-              <button class="btn sim" data-sim="storm">Simulate paging storm</button>
+              <button class="btn ghost" data-sim="datadog">Simulate Datadog alert</button>
+              <button class="btn ghost" data-sim="storm">Simulate paging storm</button>
+              <button id="sendWebhook" class="btn ghost">Send webhook</button>
             </div>
-            <p class="muted small">Simulate buttons POST the built-in sample payload for that source. The generic storm also ships a change event (like a CD webhook) so the agent can correlate deploy → outage.</p>
+            <div id="ingestResult" class="ingest-result"><span class="muted small">no webhook sent yet</span></div>
           </div>
         </div>
         <div class="col">
-          <div class="panel" id="ingestResponse">
-            <h2>Response</h2>
-            <div id="ingestResult" class="ingest-result"><span class="muted">no webhook sent yet</span></div>
-          </div>
-          <div class="panel">
-            <h2>Engineering importers (OTel / Compose / GitHub)</h2>
-            <p class="muted small">Import real OpenTelemetry traces, Docker Compose topology, or GitHub commits directly into the <code>.rl</code> graph.</p>
+          <div class="panel" style="flex:1 1 auto">
+            <h2>Engineering Importers (OTel / Compose / GitHub)</h2>
             <div class="fmt-row" id="impRow">
               <button data-imp="otel" class="btn fmt">OTel Trace</button>
               <button data-imp="compose" class="btn fmt">Docker Compose</button>
               <button data-imp="github" class="btn fmt">GitHub Commits</button>
             </div>
-            <textarea id="importBox" spellcheck="false" style="min-height:110px"></textarea>
+            <textarea id="importBox" spellcheck="false"></textarea>
             <div class="row-gap">
-              <button id="runImportBtn" class="btn primary">^ Import into Relate</button>
+              <button id="runImportBtn" class="btn outline-blue">^ Import into Relate</button>
             </div>
-            <div id="importResult" class="ingest-result" style="margin-top:8px"><span class="muted">pick a sample and import</span></div>
-          </div>
-          <div class="panel">
-            <h2>Ingested incidents <span class="pill" id="ingestedCount">0</span></h2>
-            <div id="ingestedList" class="list"></div>
+            <div id="importResult" class="ingest-result" style="margin-top:14px"><span class="muted small">pick a sample and import</span></div>
           </div>
         </div>
+      </div>
+      <div class="panel wide" style="flex:0 0 auto">
+        <h2>Ingested incidents <span class="pill" id="ingestedCount">0</span></h2>
+        <div id="ingestedList" class="list"></div>
       </div>
     </section>
 
     <!-- ============ TRACE ============ -->
     <section id="tab-trace" class="tab">
-      <div class="cols">
-        <div class="col narrow">
-          <div class="panel">
-            <h2>Audit runs</h2>
-            <p class="muted small">Every agent run is written back into the store as <code>(:TraceStep)-[:STEP_IN]->(:Run)</code>. On-calls verify the reasoning before acting.</p>
-            <select id="traceIncidentSelect"></select>
-            <div id="runList" class="list"></div>
+      <div class="trace-wrap">
+        <div class="panel trace-header">
+          <div class="row-between">
+            <h2 class="trace-title" id="traceTitle">Audit Run</h2>
+            <select id="traceIncidentSelect" class="trace-select"></select>
           </div>
-          <div class="panel">
-            <h2>Judge Cypher</h2>
-            <div class="code-box" id="traceCypher">MATCH (t:TraceStep)-[:STEP_IN]->(r:Run) RETURN r.run_id, t.idx, t.node, t.message ORDER BY t.idx</div>
-          </div>
-        </div>
-        <div class="col">
-          <div class="panel" id="tracePanel">
-            <h2>Run timeline</h2>
+          <div class="judge-line"><span class="judge-label">Judge Cypher:</span> <code id="traceCypher">MATCH (t:TraceStep)-[:STEP_IN]->(r:Run) RETURN r.run_id, t.idx, t.node, t.message ORDER BY t.idx</code></div>
+          <div class="hidden" id="traceExtras">
             <div id="traceVerdict" class="verdict"></div>
             <div id="tracePath" class="path-chips"></div>
             <div id="traceReasoning" class="reasoning"></div>
-            <div id="traceTimeline" class="timeline"><span class="muted">select a run</span></div>
+            <div id="runList" class="list"></div>
           </div>
         </div>
+        <div id="traceTimeline" class="timeline"><span class="muted">select a run</span></div>
       </div>
     </section>
 
     <!-- ============ EVAL ============ -->
-    <section id="tab-eval" class="tab">
+    <section id="tab-eval" class="tab" style="overflow:auto">
       <div class="panel wide">
-        <div class="row-between">
-          <h2>Evaluation — precision you can check</h2>
-          <button id="evalRun" class="btn primary">Run full eval</button>
+        <div class="row-between eval-topline">
+          <h2 style="margin-bottom:0">Evaluation Harness — Naive Keyword RAG vs. Embedded Relate Graph Agent (<span id="evalIncidentCount">…</span> Incidents)</h2>
+          <button id="evalRun" class="btn ghost">Run full eval</button>
         </div>
-        <p class="muted"><span id="evalIncidentCount">…</span> incidents, ground truth stored as <code>(:Incident)-[:ROOT_CAUSE]->(:Service)</code> edges. With a single root cause per incident, service accuracy is recall@1 of that cause; change accuracy scores the correlated change id. Memory-cold vs memory-warm isolates what the agent's graph memory contributes; naive keyword RAG (no graph) is the villain. <b>Note: a full eval run resets the agent's memory and rebuilds it warm.</b></p>
         <div id="evalStatus" class="phase-msg hidden"></div>
-        <div id="evalBars" class="eval-bars"></div>
         <table class="eval-table" id="evalTable">
           <thead><tr><th>predictor</th><th>n</th><th>service acc (recall@1)</th><th>change acc</th><th>mean steps</th><th>s/incident</th></tr></thead>
           <tbody id="evalBody"></tbody>
         </table>
-        <h3 class="mt">Per-incident detail — memory-warm run</h3>
-        <table class="eval-table" id="evalRowsTable">
-          <thead><tr><th>incident</th><th>predicted</th><th>ground truth</th><th>change</th><th>OK</th></tr></thead>
-          <tbody id="evalRowsBody"></tbody>
-        </table>
+        <div id="evalBars" class="eval-bars"></div>
+        <div class="hidden">
+          <h3 class="mt">Per-incident detail — memory-warm run</h3>
+          <table class="eval-table" id="evalRowsTable">
+            <thead><tr><th>incident</th><th>predicted</th><th>ground truth</th><th>change</th><th>OK</th></tr></thead>
+            <tbody id="evalRowsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel wide takeaway-panel" style="min-height:420px">
+        <div class="tk-main" id="tkMain">Run the eval to compare the graph agent against naive keyword RAG.</div>
+        <div class="tk-sub" id="tkSub">Every prediction is backed by (:TraceStep)-[:STEP_IN]->(:Run) evidence inside data/incident_world.rl.</div>
       </div>
     </section>
 
-
     <!-- ============ CYPHER ============ -->
-    <section id="tab-cypher" class="tab">
+    <section id="tab-cypher" class="tab" style="overflow:auto">
       <div class="panel wide">
-        <div class="row-between">
-          <h2>Live Cypher Explorer (read-only)</h2>
-          <button id="runCypherBtn" class="btn primary">> Run Cypher</button>
-        </div>
-        <p class="muted">Query the single embedded <code>data/incident_world.rl</code> file directly. Inspect topology, agent <code>Case</code> memory, or <code>Run</code>/<code>TraceStep</code> audit trails.</p>
         <div class="fmt-row" id="cypherPresets">
           <button class="btn fmt" data-q="MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20">Root Causes</button>
           <button class="btn fmt" data-q="MATCH (c:Case)-[:BLAMES]->(s:Service) RETURN c.incident_id AS incident, s.name AS blamed, c.confidence AS conf, c.human_verified AS verified ORDER BY c.ts DESC LIMIT 20">Case Memory</button>
           <button class="btn fmt" data-q="MATCH (t:TraceStep)-[:STEP_IN]->(r:Run) RETURN r.run_id AS run, t.idx AS step, t.node AS phase, t.message AS message ORDER BY r.ts DESC, t.idx LIMIT 25">Audit Trace</button>
-          <button class="btn fmt" data-q="MATCH (caller:Service)-[:CALLS*1..2]->(s:Service {name: 'payments-svc'}) RETURN DISTINCT caller.name AS impacted, caller.tier AS tier, caller.slo_p99_ms AS slo ORDER BY caller.tier">Blast Radius (payments-svc)</button>
+          <button class="btn fmt" data-q="MATCH (root:Service {name:'payments-svc'})<-[:CALLS*1..3]-(impacted:Service) RETURN DISTINCT impacted.name AS service, impacted.tier AS tier ORDER BY impacted.name;">Blast Radius (payments-svc)</button>
           <button class="btn fmt" data-q="MATCH (d:Deploy)-[:SHIPPED]->(s:Service) RETURN d.change_id AS id, s.name AS service, d.change_type AS type, d.description AS desc, d.ts AS ts ORDER BY d.ts DESC LIMIT 20">Recent Deploys</button>
         </div>
-        <textarea id="cypherInput" spellcheck="false" style="min-height:86px">MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20</textarea>
+        <div class="cypher-input-wrap">
+          <textarea id="cypherInput" spellcheck="false">MATCH (i:Incident)-[:ROOT_CAUSE]->(s:Service) RETURN i.incident_id AS incident, s.name AS root_cause, i.root_change_type AS type LIMIT 20</textarea>
+          <button id="runCypherBtn" class="run-cypher-fab">&gt; Run Cypher</button>
+        </div>
         <div id="cypherMeta" class="phase-msg" style="margin-top:8px">Click a preset or write any read-only Cypher query.</div>
+        <div class="cy-rows" id="cypherRows"></div>
         <div style="overflow:auto;margin-top:10px">
           <table class="eval-table" id="cypherTable"><thead id="cypherHead"></thead><tbody id="cypherBody"></tbody></table>
         </div>
       </div>
     </section>
   </main>
+
+  <footer class="statbar">
+    <div class="chips" id="statChips"></div>
+  </footer>
 </div>
 
 
